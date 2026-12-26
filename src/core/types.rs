@@ -22,7 +22,7 @@ impl fmt::Display for Ecosystem {
             Self::Unity => "Unity",
             Self::Java => "Java",
         };
-        f.write_str(label)
+        f.pad(label)
     }
 }
 

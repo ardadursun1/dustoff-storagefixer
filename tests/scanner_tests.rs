@@ -23,7 +23,10 @@ fn detects_node_artifacts_only_with_package_json() {
     // Valid Node project
     let valid = tmp.path().join("web-app");
     write_file(&valid.join("package.json"), b"{}");
-    write_file(&valid.join("node_modules/pkg/index.js"), b"module.exports = {};");
+    write_file(
+        &valid.join("node_modules/pkg/index.js"),
+        b"module.exports = {};",
+    );
     write_file(&valid.join(".next/cache/chunk.js"), b"chunk");
 
     // Invalid directory without package.json
@@ -34,7 +37,10 @@ fn detects_node_artifacts_only_with_package_json() {
     let report = scan(tmp.path(), &ScanOptions::default()).expect("scan succeeds");
     assert_eq!(report.items.len(), 2);
     assert!(report.items.iter().all(|i| i.ecosystem == Ecosystem::Node));
-    assert!(report.items.iter().any(|i| i.path == valid.join("node_modules")));
+    assert!(report
+        .items
+        .iter()
+        .any(|i| i.path == valid.join("node_modules")));
     assert!(report.items.iter().any(|i| i.path == valid.join(".next")));
 }
 
@@ -69,7 +75,10 @@ fn detects_python_artifacts_with_supported_markers() {
 
     let with_py_file = tmp.path().join("py-script");
     write_file(&with_py_file.join("main.py"), b"print('hi')");
-    write_file(&with_py_file.join("__pycache__/main.cpython-312.pyc"), b"pyc");
+    write_file(
+        &with_py_file.join("__pycache__/main.cpython-312.pyc"),
+        b"pyc",
+    );
     write_file(&with_py_file.join(".pytest_cache/README.md"), b"cache");
 
     let invalid = tmp.path().join("not-python");
@@ -78,7 +87,10 @@ fn detects_python_artifacts_with_supported_markers() {
 
     let report = scan(tmp.path(), &ScanOptions::default()).expect("scan succeeds");
     assert_eq!(report.items.len(), 4);
-    assert!(report.items.iter().all(|i| i.ecosystem == Ecosystem::Python));
+    assert!(report
+        .items
+        .iter()
+        .all(|i| i.ecosystem == Ecosystem::Python));
     assert!(report.items.iter().all(|i| i.project_root != invalid));
 }
 

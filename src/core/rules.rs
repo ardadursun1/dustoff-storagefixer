@@ -67,7 +67,8 @@ pub fn validate_marker(parent: &Path, marker: MarkerRequirement) -> bool {
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some(extension)
+                if path.is_file()
+                    && path.extension().and_then(|ext| ext.to_str()) == Some(extension)
                 {
                     return true;
                 }

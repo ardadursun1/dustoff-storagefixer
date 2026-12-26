@@ -6,7 +6,9 @@ use jwalk::WalkDir;
 use rayon::prelude::*;
 
 use crate::core::rules;
-use crate::core::types::{ArtifactItem, DustoffError, Ecosystem, ScanErrorEntry, ScanOptions, ScanReport};
+use crate::core::types::{
+    ArtifactItem, DustoffError, Ecosystem, ScanErrorEntry, ScanOptions, ScanReport,
+};
 
 const SECONDS_PER_DAY: u64 = 86_400;
 
@@ -24,14 +26,13 @@ pub fn scan(root: &Path, options: &ScanOptions) -> Result<ScanReport, DustoffErr
         .process_read_dir(|_depth, _path, _state, children| {
             for entry in children.iter_mut().flatten() {
                 if entry.file_type.is_dir() && !entry.file_type.is_symlink() {
-                    if entry.file_name == ".git" {
-                        entry.read_children_path = None;
-                    } else if entry
+                    let is_matched_artifact = entry
                         .file_name
                         .to_str()
                         .is_some_and(rules::is_candidate_dir_name)
-                        && rules::match_artifact(&entry.path()).is_some()
-                    {
+                        && rules::match_artifact(&entry.path()).is_some();
+
+                    if entry.file_name == ".git" || is_matched_artifact {
                         entry.read_children_path = None;
                     }
                 }
