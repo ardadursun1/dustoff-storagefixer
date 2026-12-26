@@ -105,3 +105,39 @@ fn cleaner_handles_missing_and_unvalidated_items_without_aborting() {
     assert!(!valid_proj.join("target").exists());
     assert!(unvalidated_dir.join("important.txt").exists());
 }
+
+#[test]
+fn partial_failure_deletes_valid_item_and_reports_missing_item() {
+    let tmp = TempDir::new().expect("tempdir");
+
+    let valid_proj = tmp.path().join("valid-node");
+    let marker = valid_proj.join("package.json");
+    let valid_artifact = valid_proj.join("node_modules");
+    write_file(&marker, b"{}");
+    write_file(&valid_artifact.join("index.js"), b"module.exports = 42;");
+
+    let scan_report = scan(tmp.path(), &ScanOptions::default()).expect("scan succeeds");
+    assert_eq!(scan_report.items.len(), 1);
+    let valid_item = scan_report.items[0].clone();
+    let valid_size = valid_item.size_bytes;
+
+    let missing_path = tmp.path().join("ghost-node/node_modules");
+    let missing_item = ArtifactItem {
+        path: missing_path.clone(),
+        project_root: tmp.path().join("ghost-node"),
+        ecosystem: Ecosystem::Node,
+        size_bytes: 512,
+        file_count: 2,
+        last_modified: SystemTime::UNIX_EPOCH,
+    };
+
+    let report = clean_artifacts(&[valid_item, missing_item], DeleteMode::Permanent);
+    assert_eq!(report.deleted_items.len(), 1);
+    assert_eq!(report.deleted_items[0].path, valid_artifact);
+    assert_eq!(report.reclaimed_bytes, valid_size);
+    assert_eq!(report.failed_items.len(), 1);
+    assert_eq!(report.failed_items[0].path, missing_path);
+    assert!(!report.failed_items[0].reason.is_empty());
+    assert!(!valid_artifact.exists());
+    assert!(marker.exists());
+}

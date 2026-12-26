@@ -205,3 +205,93 @@ fn returns_error_when_root_does_not_exist() {
     let result = scan(&missing, &ScanOptions::default());
     assert!(matches!(result, Err(DustoffError::RootNotFound(_))));
 }
+
+#[test]
+fn returns_error_when_root_is_a_file() {
+    let tmp = TempDir::new().expect("tempdir");
+    let file_path = tmp.path().join("not-a-dir.txt");
+    write_file(&file_path, b"hello");
+
+    let result = scan(&file_path, &ScanOptions::default());
+    assert!(matches!(result, Err(DustoffError::RootNotDirectory(_))));
+}
+
+#[test]
+fn handles_empty_root_directory() {
+    let tmp = TempDir::new().expect("tempdir");
+
+    let report = scan(tmp.path(), &ScanOptions::default()).expect("scan succeeds");
+    assert!(report.items.is_empty());
+    assert_eq!(report.total_size_bytes, 0);
+    assert!(report.errors.is_empty());
+}
+
+#[test]
+fn handles_root_with_only_unmarked_directories() {
+    let tmp = TempDir::new().expect("tempdir");
+
+    write_file(&tmp.path().join("node_modules/a.js"), b"js");
+    write_file(&tmp.path().join("target/b.bin"), b"bin");
+    write_file(&tmp.path().join(".venv/c.py"), b"py");
+    write_file(&tmp.path().join("Library/d.dat"), b"dat");
+    write_file(&tmp.path().join("build/e.jar"), b"jar");
+
+    let report = scan(tmp.path(), &ScanOptions::default()).expect("scan succeeds");
+    assert!(report.items.is_empty());
+    assert_eq!(report.total_size_bytes, 0);
+}
+
+fn try_link_dir(original: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(original, link).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        if std::os::windows::fs::symlink_dir(original, link).is_ok() {
+            return true;
+        }
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(original)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+}
+
+#[test]
+fn does_not_follow_directory_symlinks() {
+    let scan_root = TempDir::new().expect("scan root tempdir");
+    let external = TempDir::new().expect("external tempdir");
+
+    // External real Rust project that must never be discovered via a link
+    let ext_project = external.path().join("real-project");
+    write_file(
+        &ext_project.join("Cargo.toml"),
+        b"[package]\nname = \"ext\"",
+    );
+    write_file(&ext_project.join("target/secret.bin"), b"do-not-scan");
+
+    // Local Node project with a marker
+    let local_proj = scan_root.path().join("proj");
+    write_file(&local_proj.join("package.json"), b"{}");
+
+    let linked_project = scan_root.path().join("linked-project");
+    let linked_artifact = local_proj.join("node_modules");
+
+    let linked_proj_ok = try_link_dir(&ext_project, &linked_project);
+    let linked_art_ok = try_link_dir(&ext_project.join("target"), &linked_artifact);
+    if !linked_proj_ok && !linked_art_ok {
+        eprintln!("Skipping symlink test: OS denied creating directory symlinks/junctions");
+        return;
+    }
+
+    let report = scan(scan_root.path(), &ScanOptions::default()).expect("scan succeeds");
+    assert!(
+        report.items.is_empty(),
+        "expected no items through symlinks/junctions, found: {:?}",
+        report.items
+    );
+    assert_eq!(report.total_size_bytes, 0);
+}
