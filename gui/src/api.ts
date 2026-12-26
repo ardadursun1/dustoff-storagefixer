@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   DeleteReport,
   DiskAnalysisReport,
+  DuplicateScanReport,
   LargeFileItem,
   QuickPath,
   ScanReport,
@@ -55,6 +56,16 @@ export async function scanLargeFiles(
   minSizeMb: number,
 ): Promise<LargeFileItem[] | null> {
   return invoke<LargeFileItem[] | null>("scan_large_files", { path, minSizeMb });
+}
+
+export async function scanDuplicates(
+  path: string,
+  minSizeMb: number,
+): Promise<DuplicateScanReport | null> {
+  return invoke<DuplicateScanReport | null>("scan_duplicates", {
+    path,
+    minSizeMb,
+  });
 }
 
 export async function deletePaths(

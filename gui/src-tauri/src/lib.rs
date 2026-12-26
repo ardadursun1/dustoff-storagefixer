@@ -13,6 +13,7 @@ pub fn run() {
             commands::analyze_dir,
             commands::scan_artifacts,
             commands::scan_large_files,
+            commands::scan_duplicates,
             commands::delete_paths,
             commands::delete_analyzed_paths,
         ])

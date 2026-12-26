@@ -1,4 +1,4 @@
-import { Download, FileSearch, HardDrive, Home, Trash2 } from "lucide-react";
+import { Copy, Download, FileSearch, HardDrive, Home, Trash2 } from "lucide-react";
 
 import type { ActiveTab, QuickPath } from "../types";
 
@@ -14,6 +14,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof HardDrive }[] = [
   { id: "analyzer", label: "Disk Analizi", icon: HardDrive },
   { id: "quick-clean", label: "Hızlı Temizlik", icon: Trash2 },
   { id: "large-files", label: "Büyük Dosyalar", icon: FileSearch },
+  { id: "duplicates", label: "Yinelenenler", icon: Copy },
 ];
 
 function quickIcon(kind: QuickPath["kind"]) {

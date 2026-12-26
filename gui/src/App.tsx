@@ -10,11 +10,13 @@ import {
   pickDirectory,
   revealInExplorer,
   scanArtifacts,
+  scanDuplicates,
   scanLargeFiles,
 } from "./api";
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
 import { DeleteResultBanner } from "./components/DeleteResultBanner";
 import { DiskAnalyzerView } from "./components/DiskAnalyzerView";
+import { DuplicatesView } from "./components/DuplicatesView";
 import { LargeFilesView } from "./components/LargeFilesView";
 import { QuickCleanView } from "./components/QuickCleanView";
 import { Sidebar } from "./components/Sidebar";
@@ -23,6 +25,7 @@ import type {
   ActiveTab,
   DeleteReport,
   DiskAnalysisReport,
+  DuplicateScanReport,
   LargeFileItem,
   QuickPath,
   ScanReport,
@@ -62,6 +65,14 @@ export function App() {
   const [largeLoading, setLargeLoading] = useState(false);
   const [largeError, setLargeError] = useState<string | null>(null);
   const [selectedLargeFiles, setSelectedLargeFiles] = useState<Set<string>>(
+    new Set(),
+  );
+
+  const [dupMinSizeMb, setDupMinSizeMb] = useState(1);
+  const [dupReport, setDupReport] = useState<DuplicateScanReport | null>(null);
+  const [dupLoading, setDupLoading] = useState(false);
+  const [dupError, setDupError] = useState<string | null>(null);
+  const [selectedDuplicates, setSelectedDuplicates] = useState<Set<string>>(
     new Set(),
   );
 
@@ -154,23 +165,49 @@ export function App() {
     }
   }, []);
 
+  const runDuplicateScan = useCallback(async (path: string, mb: number) => {
+    if (!path) return;
+    const seq = ++scanSeqRef.current;
+    setDupLoading(true);
+    setDupError(null);
+    try {
+      const report = await scanDuplicates(path, mb);
+      if (report && seq === scanSeqRef.current) {
+        setDupReport(report);
+        setSelectedDuplicates(new Set());
+      }
+    } catch (err) {
+      if (seq === scanSeqRef.current) {
+        setDupError(String(err));
+      }
+    } finally {
+      if (seq === scanSeqRef.current) {
+        setDupLoading(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!currentPath) return;
     if (activeTab === "analyzer") {
       void runAnalysis(currentPath);
     } else if (activeTab === "quick-clean") {
       void runArtifactScan(currentPath, includeSystem);
-    } else {
+    } else if (activeTab === "large-files") {
       void runLargeFileScan(currentPath, minSizeMb);
+    } else {
+      void runDuplicateScan(currentPath, dupMinSizeMb);
     }
   }, [
     activeTab,
     currentPath,
     includeSystem,
     minSizeMb,
+    dupMinSizeMb,
     runAnalysis,
     runArtifactScan,
     runLargeFileScan,
+    runDuplicateScan,
   ]);
 
   const handlePickFolder = async () => {
@@ -185,7 +222,9 @@ export function App() {
     if (activeTab === "analyzer") void runAnalysis(currentPath);
     else if (activeTab === "quick-clean")
       void runArtifactScan(currentPath, includeSystem);
-    else void runLargeFileScan(currentPath, minSizeMb);
+    else if (activeTab === "large-files")
+      void runLargeFileScan(currentPath, minSizeMb);
+    else void runDuplicateScan(currentPath, dupMinSizeMb);
   };
 
   const handleCancelScan = () => {
@@ -193,6 +232,7 @@ export function App() {
     setAnalysisLoading(false);
     setArtifactLoading(false);
     setLargeLoading(false);
+    setDupLoading(false);
     void cancelScan();
   };
 
@@ -267,6 +307,24 @@ export function App() {
         totalBytes: items.reduce((sum, i) => sum + i.size_bytes, 0),
         permanent,
       });
+    } else if (activeTab === "duplicates") {
+      const paths: string[] = [];
+      let totalBytes = 0;
+      for (const group of dupReport?.groups ?? []) {
+        for (const file of group.files) {
+          if (selectedDuplicates.has(file.path)) {
+            paths.push(file.path);
+            totalBytes += group.file_size;
+          }
+        }
+      }
+      if (paths.length === 0) return;
+      setPendingDelete({
+        scope: "analyzed",
+        paths,
+        totalBytes,
+        permanent,
+      });
     }
   };
 
@@ -284,7 +342,9 @@ export function App() {
       setLastDeleteReport(report);
       const scope = pendingDelete.scope;
       setPendingDelete(null);
-      if (scope === "analyzed") {
+      if (activeTab === "duplicates") {
+        await runDuplicateScan(currentPath, dupMinSizeMb);
+      } else if (scope === "analyzed") {
         await runAnalysis(currentPath);
       } else if (activeTab === "quick-clean") {
         await runArtifactScan(currentPath, includeSystem);
@@ -306,7 +366,8 @@ export function App() {
     }
   };
 
-  const isScanning = analysisLoading || artifactLoading || largeLoading;
+  const isScanning =
+    analysisLoading || artifactLoading || largeLoading || dupLoading;
 
   return (
     <div
@@ -394,6 +455,23 @@ export function App() {
               onToggleAll={(visiblePaths) =>
                 toggleAllVisible(setSelectedLargeFiles, visiblePaths)
               }
+              onRequestDelete={openDeleteModal}
+            />
+          )}
+
+          {activeTab === "duplicates" && (
+            <DuplicatesView
+              report={dupReport}
+              loading={dupLoading}
+              error={dupError}
+              minSizeMb={dupMinSizeMb}
+              selected={selectedDuplicates}
+              onChangeThreshold={setDupMinSizeMb}
+              onToggleItem={(path) => toggleInSet(setSelectedDuplicates, path)}
+              onAutoSelectCopies={(paths) =>
+                setSelectedDuplicates(new Set(paths))
+              }
+              onRevealInExplorer={(path) => void handleRevealInExplorer(path)}
               onRequestDelete={openDeleteModal}
             />
           )}

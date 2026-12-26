@@ -134,6 +134,31 @@ pub struct LargeFileDeleteReport {
     pub reclaimed_bytes: u64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateFile {
+    pub path: PathBuf,
+    pub last_modified: SystemTime,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateGroup {
+    pub hash: String,
+    pub file_size: u64,
+    pub wasted_bytes: u64,
+    pub files: Vec<DuplicateFile>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateScanReport {
+    pub root: PathBuf,
+    pub min_size_bytes: u64,
+    pub groups: Vec<DuplicateGroup>,
+    pub total_wasted_bytes: u64,
+    pub total_duplicate_files: usize,
+    pub error_count: usize,
+    pub errors: Vec<ScanErrorEntry>,
+}
+
 #[derive(Debug, Error)]
 pub enum DustoffError {
     #[error("Scan root does not exist: {0}")]

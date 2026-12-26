@@ -11,13 +11,14 @@ use tauri::State;
 use dustoff_storagefixer::core::analyzer;
 use dustoff_storagefixer::core::cleaner;
 use dustoff_storagefixer::core::config;
+use dustoff_storagefixer::core::duplicates::{self, DuplicateOptions};
 use dustoff_storagefixer::core::large_files::{self, LargeFileOptions, BYTES_PER_MIB};
 use dustoff_storagefixer::core::rules;
 use dustoff_storagefixer::core::scanner;
 use dustoff_storagefixer::core::system_caches;
 use dustoff_storagefixer::core::types::{
-    ArtifactItem, DeleteMode, DeleteReport, DiskAnalysisReport, Ecosystem, FailedItem,
-    LargeFileItem, ScanOptions, ScanReport,
+    ArtifactItem, DeleteMode, DeleteReport, DiskAnalysisReport, DuplicateScanReport, Ecosystem,
+    FailedItem, LargeFileItem, ScanOptions, ScanReport,
 };
 
 #[derive(Default)]
@@ -340,6 +341,32 @@ pub async fn scan_large_files(
             return Ok(None);
         }
         Ok(Some(report.items))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn scan_duplicates(
+    path: String,
+    min_size_mb: u64,
+    state: State<'_, ScanState>,
+) -> Result<Option<DuplicateScanReport>, String> {
+    let cancel = state.begin_scan();
+    let cancel_for_task = Arc::clone(&cancel);
+    tokio::task::spawn_blocking(move || {
+        let cfg = config::load_config(None).unwrap_or_default();
+        let target = PathBuf::from(path);
+        let options = DuplicateOptions {
+            min_size_bytes: min_size_mb.saturating_mul(BYTES_PER_MIB),
+            ignore_paths: cfg.ignore_paths,
+        };
+        let report = duplicates::find_duplicates_cancellable(&target, &options, &cancel_for_task)
+            .map_err(|err| err.to_string())?;
+        if cancel_for_task.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        Ok(Some(report))
     })
     .await
     .map_err(|err| err.to_string())?

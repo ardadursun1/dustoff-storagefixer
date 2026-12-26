@@ -72,7 +72,29 @@ export interface DeleteReport {
   reclaimed_bytes: number;
 }
 
-export type ActiveTab = "analyzer" | "quick-clean" | "large-files";
+export interface DuplicateFile {
+  path: string;
+  last_modified: SystemTimeValue;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  file_size: number;
+  wasted_bytes: number;
+  files: DuplicateFile[];
+}
+
+export interface DuplicateScanReport {
+  root: string;
+  min_size_bytes: number;
+  groups: DuplicateGroup[];
+  total_wasted_bytes: number;
+  total_duplicate_files: number;
+  error_count: number;
+  errors: ScanErrorEntry[];
+}
+
+export type ActiveTab = "analyzer" | "quick-clean" | "large-files" | "duplicates";
 
 export interface QuickPath {
   label: string;
