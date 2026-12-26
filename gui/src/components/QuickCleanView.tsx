@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Loader2, ShieldAlert, Trash2 } from "lucide-react";
 
 import {
@@ -6,6 +7,7 @@ import {
   formatRelativeTime,
   type ScanReport,
 } from "../types";
+import { TableFilterInput } from "./TableFilterInput";
 
 interface QuickCleanViewProps {
   report: ScanReport | null;
@@ -15,7 +17,7 @@ interface QuickCleanViewProps {
   selected: Set<string>;
   onToggleSystem: () => void;
   onToggleItem: (path: string) => void;
-  onToggleAll: () => void;
+  onToggleAll: (visiblePaths: string[]) => void;
   onRequestDelete: (permanent: boolean) => void;
 }
 
@@ -30,8 +32,21 @@ export function QuickCleanView({
   onToggleAll,
   onRequestDelete,
 }: QuickCleanViewProps) {
+  const [filterQuery, setFilterQuery] = useState("");
   const items = report?.items ?? [];
-  const allSelected = items.length > 0 && selected.size === items.length;
+  const needle = filterQuery.trim().toLowerCase();
+  const visibleItems = needle
+    ? items.filter(
+        (item) =>
+          item.path.toLowerCase().includes(needle) ||
+          item.ecosystem.toLowerCase().includes(needle) ||
+          ecosystemLabel(item.ecosystem).toLowerCase().includes(needle),
+      )
+    : items;
+  const visiblePaths = visibleItems.map((item) => item.path);
+  const allSelected =
+    visibleItems.length > 0 &&
+    visibleItems.every((item) => selected.has(item.path));
   const selectedSize = items
     .filter((item) => selected.has(item.path))
     .reduce((acc, item) => acc + item.size_bytes, 0);
@@ -42,28 +57,40 @@ export function QuickCleanView({
         className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2"
         style={{ borderColor: "var(--border)" }}
       >
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={includeSystem}
-            onChange={onToggleSystem}
-            className="h-3.5 w-3.5 cursor-pointer"
-            style={{ accentColor: "var(--accent)" }}
-          />
-          <span style={{ color: "var(--text)" }}>
-            Sistem Önbelleklerini Dahil Et
-          </span>
-          <code
-            className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
-            style={{
-              background: "var(--bg)",
-              borderColor: "var(--border)",
-              color: "var(--text-muted)",
-            }}
-          >
-            --system
-          </code>
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={includeSystem}
+              onChange={onToggleSystem}
+              className="h-3.5 w-3.5 cursor-pointer"
+              style={{ accentColor: "var(--accent)" }}
+            />
+            <span style={{ color: "var(--text)" }}>
+              Sistem Önbelleklerini Dahil Et
+            </span>
+            <code
+              className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                background: "var(--bg)",
+                borderColor: "var(--border)",
+                color: "var(--text-muted)",
+              }}
+            >
+              --system
+            </code>
+          </label>
+
+          {items.length > 0 && (
+            <TableFilterInput
+              value={filterQuery}
+              onChange={setFilterQuery}
+              matchCount={visibleItems.length}
+              totalCount={items.length}
+              unit="öğe"
+            />
+          )}
+        </div>
 
         {report && (
           <div
@@ -134,7 +161,7 @@ export function QuickCleanView({
                   <input
                     type="checkbox"
                     checked={allSelected}
-                    onChange={onToggleAll}
+                    onChange={() => onToggleAll(visiblePaths)}
                     aria-label="Tümünü seç"
                     className="h-3.5 w-3.5 cursor-pointer"
                     style={{ accentColor: "var(--accent)" }}
@@ -147,7 +174,7 @@ export function QuickCleanView({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => {
+              {visibleItems.map((item) => {
                 const isSelected = selected.has(item.path);
                 return (
                   <tr

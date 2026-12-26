@@ -28,16 +28,22 @@ export async function deleteAnalyzedPaths(
   return invoke<DeleteReport>("delete_analyzed_paths", { paths, permanent });
 }
 
-export async function analyzeDir(path: string): Promise<DiskAnalysisReport> {
-  return invoke<DiskAnalysisReport>("analyze_dir", { path });
+export async function cancelScan(): Promise<void> {
+  return invoke<void>("cancel_scan");
+}
+
+export async function analyzeDir(
+  path: string,
+): Promise<DiskAnalysisReport | null> {
+  return invoke<DiskAnalysisReport | null>("analyze_dir", { path });
 }
 
 export async function scanArtifacts(
   path: string,
   includeSystem: boolean,
   minAgeDays: number | null,
-): Promise<ScanReport> {
-  return invoke<ScanReport>("scan_artifacts", {
+): Promise<ScanReport | null> {
+  return invoke<ScanReport | null>("scan_artifacts", {
     path,
     includeSystem,
     minAgeDays,
@@ -47,8 +53,8 @@ export async function scanArtifacts(
 export async function scanLargeFiles(
   path: string,
   minSizeMb: number,
-): Promise<LargeFileItem[]> {
-  return invoke<LargeFileItem[]>("scan_large_files", { path, minSizeMb });
+): Promise<LargeFileItem[] | null> {
+  return invoke<LargeFileItem[] | null>("scan_large_files", { path, minSizeMb });
 }
 
 export async function deletePaths(

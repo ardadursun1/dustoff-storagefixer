@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import {
@@ -6,6 +7,7 @@ import {
   type LargeFileItem,
 } from "../types";
 import { ActionFooter } from "./QuickCleanView";
+import { TableFilterInput } from "./TableFilterInput";
 
 const THRESHOLDS = [
   { label: "50 MB", value: 50 },
@@ -22,7 +24,7 @@ interface LargeFilesViewProps {
   selected: Set<string>;
   onChangeThreshold: (mb: number) => void;
   onToggleItem: (path: string) => void;
-  onToggleAll: () => void;
+  onToggleAll: (visiblePaths: string[]) => void;
   onRequestDelete: (permanent: boolean) => void;
 }
 
@@ -37,7 +39,19 @@ export function LargeFilesView({
   onToggleAll,
   onRequestDelete,
 }: LargeFilesViewProps) {
-  const allSelected = items.length > 0 && selected.size === items.length;
+  const [filterQuery, setFilterQuery] = useState("");
+  const needle = filterQuery.trim().toLowerCase();
+  const visibleItems = needle
+    ? items.filter(
+        (item) =>
+          item.path.toLowerCase().includes(needle) ||
+          (item.extension ?? "").toLowerCase().includes(needle),
+      )
+    : items;
+  const visiblePaths = visibleItems.map((item) => item.path);
+  const allSelected =
+    visibleItems.length > 0 &&
+    visibleItems.every((item) => selected.has(item.path));
   const totalSize = items.reduce((acc, item) => acc + item.size_bytes, 0);
   const selectedSize = items
     .filter((item) => selected.has(item.path))
@@ -49,28 +63,40 @@ export function LargeFilesView({
         className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2"
         style={{ borderColor: "var(--border)" }}
       >
-        <div className="flex items-center gap-2 text-xs">
-          <span style={{ color: "var(--text-muted)" }}>Minimum:</span>
-          <div className="flex items-center gap-1">
-            {THRESHOLDS.map((t) => {
-              const active = minSizeMb === t.value;
-              return (
-                <button
-                  key={t.value}
-                  type="button"
-                  onClick={() => onChangeThreshold(t.value)}
-                  className="cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors"
-                  style={{
-                    background: active ? "var(--surface-hover)" : "transparent",
-                    borderColor: active ? "var(--accent)" : "var(--border)",
-                    color: active ? "var(--text)" : "var(--text-muted)",
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-xs">
+            <span style={{ color: "var(--text-muted)" }}>Minimum:</span>
+            <div className="flex items-center gap-1">
+              {THRESHOLDS.map((t) => {
+                const active = minSizeMb === t.value;
+                return (
+                  <button
+                    key={t.value}
+                    type="button"
+                    onClick={() => onChangeThreshold(t.value)}
+                    className="cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors"
+                    style={{
+                      background: active ? "var(--surface-hover)" : "transparent",
+                      borderColor: active ? "var(--accent)" : "var(--border)",
+                      color: active ? "var(--text)" : "var(--text-muted)",
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {items.length > 0 && (
+            <TableFilterInput
+              value={filterQuery}
+              onChange={setFilterQuery}
+              matchCount={visibleItems.length}
+              totalCount={items.length}
+              unit="dosya"
+            />
+          )}
         </div>
 
         <div
@@ -138,7 +164,7 @@ export function LargeFilesView({
                   <input
                     type="checkbox"
                     checked={allSelected}
-                    onChange={onToggleAll}
+                    onChange={() => onToggleAll(visiblePaths)}
                     aria-label="Tümünü seç"
                     className="h-3.5 w-3.5 cursor-pointer"
                     style={{ accentColor: "var(--accent)" }}
@@ -151,7 +177,7 @@ export function LargeFilesView({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => {
+              {visibleItems.map((item) => {
                 const isSelected = selected.has(item.path);
                 return (
                   <tr

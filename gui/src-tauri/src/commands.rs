@@ -1,9 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use serde::Serialize;
+use tauri::State;
 
 use dustoff_storagefixer::core::analyzer;
 use dustoff_storagefixer::core::cleaner;
@@ -16,6 +19,41 @@ use dustoff_storagefixer::core::types::{
     ArtifactItem, DeleteMode, DeleteReport, DiskAnalysisReport, Ecosystem, FailedItem,
     LargeFileItem, ScanOptions, ScanReport,
 };
+
+#[derive(Default)]
+pub struct ScanState {
+    active_cancel: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+impl ScanState {
+    pub fn begin_scan(&self) -> Arc<AtomicBool> {
+        let mut guard = self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(prev) = guard.take() {
+            prev.store(true, Ordering::Relaxed);
+        }
+        let next = Arc::new(AtomicBool::new(false));
+        *guard = Some(Arc::clone(&next));
+        next
+    }
+
+    pub fn cancel_current(&self) {
+        let guard = self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(active) = guard.as_ref() {
+            active.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn cancel_scan(state: State<'_, ScanState>) {
+    state.cancel_current();
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct QuickPath {
@@ -228,11 +266,22 @@ pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn analyze_dir(path: String) -> Result<DiskAnalysisReport, String> {
+pub async fn analyze_dir(
+    path: String,
+    state: State<'_, ScanState>,
+) -> Result<Option<DiskAnalysisReport>, String> {
+    let cancel = state.begin_scan();
+    let cancel_for_task = Arc::clone(&cancel);
     tokio::task::spawn_blocking(move || {
         let cfg = config::load_config(None).unwrap_or_default();
         let target = PathBuf::from(path);
-        analyzer::analyze_directory(&target, &cfg.ignore_paths).map_err(|err| err.to_string())
+        let report =
+            analyzer::analyze_directory_cancellable(&target, &cfg.ignore_paths, &cancel_for_task)
+                .map_err(|err| err.to_string())?;
+        if cancel_for_task.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        Ok(Some(report))
     })
     .await
     .map_err(|err| err.to_string())?
@@ -243,7 +292,10 @@ pub async fn scan_artifacts(
     path: String,
     include_system: bool,
     min_age_days: Option<u64>,
-) -> Result<ScanReport, String> {
+    state: State<'_, ScanState>,
+) -> Result<Option<ScanReport>, String> {
+    let cancel = state.begin_scan();
+    let cancel_for_task = Arc::clone(&cancel);
     tokio::task::spawn_blocking(move || {
         let cfg = config::load_config(None).unwrap_or_default();
         let target = PathBuf::from(path);
@@ -254,14 +306,25 @@ pub async fn scan_artifacts(
             custom_rules: cfg.custom_rules,
             include_system_caches: include_system,
         };
-        scanner::scan(&target, &options).map_err(|err| err.to_string())
+        let report = scanner::scan_cancellable(&target, &options, &cancel_for_task, |_| {})
+            .map_err(|err| err.to_string())?;
+        if cancel_for_task.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        Ok(Some(report))
     })
     .await
     .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub async fn scan_large_files(path: String, min_size_mb: u64) -> Result<Vec<LargeFileItem>, String> {
+pub async fn scan_large_files(
+    path: String,
+    min_size_mb: u64,
+    state: State<'_, ScanState>,
+) -> Result<Option<Vec<LargeFileItem>>, String> {
+    let cancel = state.begin_scan();
+    let cancel_for_task = Arc::clone(&cancel);
     tokio::task::spawn_blocking(move || {
         let cfg = config::load_config(None).unwrap_or_default();
         let target = PathBuf::from(path);
@@ -271,8 +334,12 @@ pub async fn scan_large_files(path: String, min_size_mb: u64) -> Result<Vec<Larg
             ignore_paths: cfg.ignore_paths,
         };
         let report =
-            large_files::find_large_files(&target, &options).map_err(|err| err.to_string())?;
-        Ok(report.items)
+            large_files::find_large_files_cancellable(&target, &options, &cancel_for_task)
+                .map_err(|err| err.to_string())?;
+        if cancel_for_task.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        Ok(Some(report.items))
     })
     .await
     .map_err(|err| err.to_string())?

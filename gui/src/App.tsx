@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   analyzeDir,
+  cancelScan,
   deleteAnalyzedPaths,
   deletePaths,
   getDefaultPath,
@@ -69,6 +70,7 @@ export function App() {
   const [lastDeleteReport, setLastDeleteReport] = useState<DeleteReport | null>(
     null,
   );
+  const scanSeqRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -85,32 +87,46 @@ export function App() {
 
   const runAnalysis = useCallback(async (path: string) => {
     if (!path) return;
+    const seq = ++scanSeqRef.current;
     setAnalysisLoading(true);
     setAnalysisError(null);
     try {
       const report = await analyzeDir(path);
-      setAnalysisReport(report);
-      setSelectedAnalyzed(new Set());
+      if (report && seq === scanSeqRef.current) {
+        setAnalysisReport(report);
+        setSelectedAnalyzed(new Set());
+      }
     } catch (err) {
-      setAnalysisError(String(err));
+      if (seq === scanSeqRef.current) {
+        setAnalysisError(String(err));
+      }
     } finally {
-      setAnalysisLoading(false);
+      if (seq === scanSeqRef.current) {
+        setAnalysisLoading(false);
+      }
     }
   }, []);
 
   const runArtifactScan = useCallback(
     async (path: string, withSystem: boolean) => {
       if (!path) return;
+      const seq = ++scanSeqRef.current;
       setArtifactLoading(true);
       setArtifactError(null);
       try {
         const report = await scanArtifacts(path, withSystem, null);
-        setArtifactReport(report);
-        setSelectedArtifacts(new Set());
+        if (report && seq === scanSeqRef.current) {
+          setArtifactReport(report);
+          setSelectedArtifacts(new Set());
+        }
       } catch (err) {
-        setArtifactError(String(err));
+        if (seq === scanSeqRef.current) {
+          setArtifactError(String(err));
+        }
       } finally {
-        setArtifactLoading(false);
+        if (seq === scanSeqRef.current) {
+          setArtifactLoading(false);
+        }
       }
     },
     [],
@@ -118,16 +134,23 @@ export function App() {
 
   const runLargeFileScan = useCallback(async (path: string, mb: number) => {
     if (!path) return;
+    const seq = ++scanSeqRef.current;
     setLargeLoading(true);
     setLargeError(null);
     try {
       const items = await scanLargeFiles(path, mb);
-      setLargeFiles(items);
-      setSelectedLargeFiles(new Set());
+      if (items && seq === scanSeqRef.current) {
+        setLargeFiles(items);
+        setSelectedLargeFiles(new Set());
+      }
     } catch (err) {
-      setLargeError(String(err));
+      if (seq === scanSeqRef.current) {
+        setLargeError(String(err));
+      }
     } finally {
-      setLargeLoading(false);
+      if (seq === scanSeqRef.current) {
+        setLargeLoading(false);
+      }
     }
   }, []);
 
@@ -163,6 +186,31 @@ export function App() {
     else if (activeTab === "quick-clean")
       void runArtifactScan(currentPath, includeSystem);
     else void runLargeFileScan(currentPath, minSizeMb);
+  };
+
+  const handleCancelScan = () => {
+    scanSeqRef.current += 1;
+    setAnalysisLoading(false);
+    setArtifactLoading(false);
+    setLargeLoading(false);
+    void cancelScan();
+  };
+
+  const toggleAllVisible = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    visiblePaths: string[],
+  ) => {
+    setter((prev) => {
+      const allVisibleSelected =
+        visiblePaths.length > 0 && visiblePaths.every((p) => prev.has(p));
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const p of visiblePaths) next.delete(p);
+      } else {
+        for (const p of visiblePaths) next.add(p);
+      }
+      return next;
+    });
   };
 
   const handleRevealInExplorer = async (path: string) => {
@@ -280,6 +328,7 @@ export function App() {
           theme={theme}
           onPickFolder={handlePickFolder}
           onRefresh={handleRefresh}
+          onCancel={handleCancelScan}
           onToggleTheme={() =>
             setTheme((prev) => (prev === "dark" ? "light" : "dark"))
           }
@@ -301,14 +350,9 @@ export function App() {
               selected={selectedAnalyzed}
               onNavigate={(path) => setCurrentPath(path)}
               onToggleItem={(path) => toggleInSet(setSelectedAnalyzed, path)}
-              onToggleAll={() => {
-                const entries = analysisReport?.entries ?? [];
-                setSelectedAnalyzed((prev) =>
-                  prev.size === entries.length
-                    ? new Set()
-                    : new Set(entries.map((e) => e.path)),
-                );
-              }}
+              onToggleAll={(visiblePaths) =>
+                toggleAllVisible(setSelectedAnalyzed, visiblePaths)
+              }
               onRevealInExplorer={(path) => void handleRevealInExplorer(path)}
               onQuickTrash={(path, sizeBytes) =>
                 setPendingDelete({
@@ -331,14 +375,9 @@ export function App() {
               selected={selectedArtifacts}
               onToggleSystem={() => setIncludeSystem((v) => !v)}
               onToggleItem={(path) => toggleInSet(setSelectedArtifacts, path)}
-              onToggleAll={() => {
-                const items = artifactReport?.items ?? [];
-                setSelectedArtifacts((prev) =>
-                  prev.size === items.length
-                    ? new Set()
-                    : new Set(items.map((i) => i.path)),
-                );
-              }}
+              onToggleAll={(visiblePaths) =>
+                toggleAllVisible(setSelectedArtifacts, visiblePaths)
+              }
               onRequestDelete={openDeleteModal}
             />
           )}
@@ -352,13 +391,9 @@ export function App() {
               selected={selectedLargeFiles}
               onChangeThreshold={setMinSizeMb}
               onToggleItem={(path) => toggleInSet(setSelectedLargeFiles, path)}
-              onToggleAll={() => {
-                setSelectedLargeFiles((prev) =>
-                  prev.size === largeFiles.length
-                    ? new Set()
-                    : new Set(largeFiles.map((i) => i.path)),
-                );
-              }}
+              onToggleAll={(visiblePaths) =>
+                toggleAllVisible(setSelectedLargeFiles, visiblePaths)
+              }
               onRequestDelete={openDeleteModal}
             />
           )}

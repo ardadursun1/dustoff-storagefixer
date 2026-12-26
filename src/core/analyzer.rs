@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use jwalk::WalkDir;
@@ -12,6 +13,18 @@ pub fn analyze_directory(
     root: &Path,
     ignore_paths: &[PathBuf],
 ) -> Result<DiskAnalysisReport, DustoffError> {
+    let cancel = AtomicBool::new(false);
+    analyze_directory_cancellable(root, ignore_paths, &cancel)
+}
+
+pub fn analyze_directory_cancellable(
+    root: &Path,
+    ignore_paths: &[PathBuf],
+    cancel: &AtomicBool,
+) -> Result<DiskAnalysisReport, DustoffError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(empty_report(root));
+    }
     if !root.exists() {
         return Err(DustoffError::RootNotFound(root.to_path_buf()));
     }
@@ -28,6 +41,9 @@ pub fn analyze_directory(
     let mut errors = Vec::new();
 
     for entry_result in read_dir {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(empty_report(root));
+        }
         match entry_result {
             Ok(entry) => {
                 let path = entry.path();
@@ -44,8 +60,17 @@ pub fn analyze_directory(
 
     let measured: Vec<(Option<DirEntrySummary>, Vec<ScanErrorEntry>)> = children
         .into_par_iter()
-        .map(|child_path| measure_entry(child_path, ignore_paths))
+        .filter_map(|child_path| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            Some(measure_entry(child_path, ignore_paths, cancel))
+        })
         .collect();
+
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(empty_report(root));
+    }
 
     let mut entries = Vec::new();
     for (maybe_summary, child_errors) in measured {
@@ -90,11 +115,27 @@ pub fn analyze_directory(
     })
 }
 
+fn empty_report(root: &Path) -> DiskAnalysisReport {
+    DiskAnalysisReport {
+        root: root.to_path_buf(),
+        total_size_bytes: 0,
+        total_file_count: 0,
+        entries: Vec::new(),
+        error_count: 0,
+        errors: Vec::new(),
+    }
+}
+
 fn measure_entry(
     path: PathBuf,
     ignore_paths: &[PathBuf],
+    cancel: &AtomicBool,
 ) -> (Option<DirEntrySummary>, Vec<ScanErrorEntry>) {
     let mut errors = Vec::new();
+
+    if cancel.load(Ordering::Relaxed) {
+        return (None, errors);
+    }
 
     let metadata = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
@@ -117,6 +158,8 @@ fn measure_entry(
         .unwrap_or_else(|| path.display().to_string());
 
     if metadata.file_type().is_file() {
+        // Fast-path: use local metadata only for cloud placeholder files.
+        let _is_placeholder = scanner::is_cloud_placeholder_file(&metadata);
         let last_modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         return (
             Some(DirEntrySummary {
@@ -132,7 +175,7 @@ fn measure_entry(
         );
     }
 
-    if !metadata.file_type().is_dir() {
+    if !metadata.file_type().is_dir() || scanner::is_reparse_point_dir(&path) {
         return (None, errors);
     }
 
@@ -148,7 +191,9 @@ fn measure_entry(
             for entry in children.iter_mut().flatten() {
                 if entry.file_type.is_dir() && !entry.file_type.is_symlink() {
                     let entry_path = entry.path();
-                    if scanner::is_ignored(&entry_path, &ignore_owned) {
+                    if scanner::is_ignored(&entry_path, &ignore_owned)
+                        || scanner::is_reparse_point_dir(&entry_path)
+                    {
                         entry.read_children_path = None;
                     }
                 }
@@ -156,6 +201,10 @@ fn measure_entry(
         });
 
     for entry_result in walker {
+        if cancel.load(Ordering::Relaxed) {
+            return (None, errors);
+        }
+
         let entry = match entry_result {
             Ok(entry) => entry,
             Err(err) => {
@@ -179,6 +228,8 @@ fn measure_entry(
 
         match fs::symlink_metadata(&entry_path) {
             Ok(file_meta) => {
+                // Fast-path: never open cloud placeholder files; read local metadata only.
+                let _is_placeholder = scanner::is_cloud_placeholder_file(&file_meta);
                 size_bytes = size_bytes.saturating_add(file_meta.len());
                 file_count = file_count.saturating_add(1);
                 if let Ok(modified) = file_meta.modified() {

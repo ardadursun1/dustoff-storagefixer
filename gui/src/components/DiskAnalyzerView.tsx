@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AlertTriangle,
   ChevronRight,
@@ -15,6 +16,7 @@ import {
   type DiskAnalysisReport,
 } from "../types";
 import { ActionFooter } from "./QuickCleanView";
+import { TableFilterInput } from "./TableFilterInput";
 
 const SEGMENT_COLORS = [
   "#3b82f6",
@@ -32,7 +34,7 @@ interface DiskAnalyzerViewProps {
   selected: Set<string>;
   onNavigate: (path: string) => void;
   onToggleItem: (path: string) => void;
-  onToggleAll: () => void;
+  onToggleAll: (visiblePaths: string[]) => void;
   onRevealInExplorer: (path: string) => void;
   onQuickTrash: (path: string, sizeBytes: number) => void;
   onRequestDelete: (permanent: boolean) => void;
@@ -50,9 +52,21 @@ export function DiskAnalyzerView({
   onQuickTrash,
   onRequestDelete,
 }: DiskAnalyzerViewProps) {
+  const [filterQuery, setFilterQuery] = useState("");
   const segments = report ? splitPathSegments(report.root) : [];
   const entries = report?.entries ?? [];
-  const allSelected = entries.length > 0 && selected.size === entries.length;
+  const needle = filterQuery.trim().toLowerCase();
+  const visibleEntries = needle
+    ? entries.filter(
+        (entry) =>
+          entry.name.toLowerCase().includes(needle) ||
+          entry.path.toLowerCase().includes(needle),
+      )
+    : entries;
+  const visiblePaths = visibleEntries.map((entry) => entry.path);
+  const allSelected =
+    visibleEntries.length > 0 &&
+    visibleEntries.every((entry) => selected.has(entry.path));
   const selectedSize = entries
     .filter((entry) => selected.has(entry.path))
     .reduce((acc, entry) => acc + entry.size_bytes, 0);
@@ -65,7 +79,7 @@ export function DiskAnalyzerView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Breadcrumb bar */}
+      {/* Breadcrumb & Filter bar */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
         style={{ borderColor: "var(--border)" }}
@@ -97,39 +111,51 @@ export function DiskAnalyzerView({
           ))}
         </div>
 
-        {report && (
-          <div
-            className="tabular flex shrink-0 items-center gap-4 font-mono text-[11px]"
-            style={{ color: "var(--text-muted)" }}
-          >
-            <span>
-              Toplam:{" "}
-              <strong style={{ color: "var(--text)" }}>
-                {formatBytes(report.total_size_bytes)}
-              </strong>
-            </span>
-            <span>
-              Öğe:{" "}
-              <strong style={{ color: "var(--text)" }}>{entries.length}</strong>
-            </span>
-            <span>
-              Dosya:{" "}
-              <strong style={{ color: "var(--text)" }}>
-                {report.total_file_count.toLocaleString("tr-TR")}
-              </strong>
-            </span>
-            {report.error_count > 0 && (
-              <span
-                className="flex items-center gap-1"
-                style={{ color: "var(--text-muted)" }}
-                title="İzin veya okuma hatası nedeniyle atlanan öğe sayısı"
-              >
-                <AlertTriangle className="h-3 w-3" />
-                {report.error_count} erişim hatası
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
+          {entries.length > 0 && (
+            <TableFilterInput
+              value={filterQuery}
+              onChange={setFilterQuery}
+              matchCount={visibleEntries.length}
+              totalCount={entries.length}
+              unit="öğe"
+            />
+          )}
+
+          {report && (
+            <div
+              className="tabular flex shrink-0 items-center gap-4 font-mono text-[11px]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <span>
+                Toplam:{" "}
+                <strong style={{ color: "var(--text)" }}>
+                  {formatBytes(report.total_size_bytes)}
+                </strong>
               </span>
-            )}
-          </div>
-        )}
+              <span>
+                Öğe:{" "}
+                <strong style={{ color: "var(--text)" }}>{entries.length}</strong>
+              </span>
+              <span>
+                Dosya:{" "}
+                <strong style={{ color: "var(--text)" }}>
+                  {report.total_file_count.toLocaleString("tr-TR")}
+                </strong>
+              </span>
+              {report.error_count > 0 && (
+                <span
+                  className="flex items-center gap-1"
+                  style={{ color: "var(--text-muted)" }}
+                  title="İzin veya okuma hatası nedeniyle atlanan öğe sayısı"
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  {report.error_count} erişim hatası
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Segmented Storage Distribution Bar */}
@@ -258,7 +284,7 @@ export function DiskAnalyzerView({
                   <input
                     type="checkbox"
                     checked={allSelected}
-                    onChange={onToggleAll}
+                    onChange={() => onToggleAll(visiblePaths)}
                     aria-label="Tümünü seç"
                     className="h-3.5 w-3.5 cursor-pointer"
                     style={{ accentColor: "var(--accent)" }}
@@ -274,7 +300,7 @@ export function DiskAnalyzerView({
               </tr>
             </thead>
             <tbody>
-              {entries.map((entry) => {
+              {visibleEntries.map((entry) => {
                 const isSelected = selected.has(entry.path);
                 return (
                   <tr

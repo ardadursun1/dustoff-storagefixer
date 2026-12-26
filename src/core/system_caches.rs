@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use rayon::prelude::*;
@@ -100,10 +101,24 @@ pub fn scan_system_caches<F>(
 where
     F: Fn(&ArtifactItem) + Sync,
 {
-    scan_system_caches_in(
+    let cancel = AtomicBool::new(false);
+    scan_system_caches_cancellable(older_than_days, ignore_paths, &cancel, on_item)
+}
+
+pub fn scan_system_caches_cancellable<F>(
+    older_than_days: Option<u64>,
+    ignore_paths: &[PathBuf],
+    cancel: &AtomicBool,
+    on_item: F,
+) -> (Vec<ArtifactItem>, Vec<ScanErrorEntry>)
+where
+    F: Fn(&ArtifactItem) + Sync,
+{
+    scan_system_caches_in_cancellable(
         &default_cache_paths(),
         older_than_days,
         ignore_paths,
+        cancel,
         on_item,
     )
 }
@@ -117,11 +132,33 @@ pub fn scan_system_caches_in<F>(
 where
     F: Fn(&ArtifactItem) + Sync,
 {
+    let cancel = AtomicBool::new(false);
+    scan_system_caches_in_cancellable(paths, older_than_days, ignore_paths, &cancel, on_item)
+}
+
+pub fn scan_system_caches_in_cancellable<F>(
+    paths: &[PathBuf],
+    older_than_days: Option<u64>,
+    ignore_paths: &[PathBuf],
+    cancel: &AtomicBool,
+    on_item: F,
+) -> (Vec<ArtifactItem>, Vec<ScanErrorEntry>)
+where
+    F: Fn(&ArtifactItem) + Sync,
+{
+    if cancel.load(Ordering::Relaxed) {
+        return (Vec::new(), Vec::new());
+    }
+
     let candidates: Vec<PathBuf> = paths
         .iter()
         .filter(|path| !scanner::is_ignored(path, ignore_paths))
         .filter(|path| match fs::symlink_metadata(path) {
-            Ok(meta) => meta.file_type().is_dir() && !meta.file_type().is_symlink(),
+            Ok(meta) => {
+                meta.file_type().is_dir()
+                    && !meta.file_type().is_symlink()
+                    && !scanner::is_reparse_point_dir(path)
+            }
             Err(_) => false,
         })
         .cloned()
@@ -136,16 +173,27 @@ where
 
     let computed: Vec<(ArtifactItem, Vec<ScanErrorEntry>)> = candidates
         .into_par_iter()
-        .map(|cache_path| {
-            let (item, item_errors) = scanner::measure_artifact(cache_path, Ecosystem::SystemCache);
+        .filter_map(|cache_path| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let (item, item_errors) =
+                scanner::measure_artifact_cancellable(cache_path, Ecosystem::SystemCache, cancel);
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
             let is_non_empty = item.file_count > 0 || item.size_bytes > 0;
             let passes_filter = cutoff.is_none_or(|cutoff_time| item.last_modified <= cutoff_time);
             if is_non_empty && passes_filter {
                 on_item(&item);
             }
-            (item, item_errors)
+            Some((item, item_errors))
         })
         .collect();
+
+    if cancel.load(Ordering::Relaxed) {
+        return (Vec::new(), Vec::new());
+    }
 
     let mut items = Vec::new();
     let mut errors = Vec::new();

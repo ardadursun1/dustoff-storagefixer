@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use jwalk::WalkDir;
@@ -13,6 +14,46 @@ use crate::core::types::{
 };
 
 const SECONDS_PER_DAY: u64 = 86_400;
+
+#[cfg(windows)]
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+
+#[cfg(windows)]
+pub(crate) fn is_reparse_point_dir(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    fs::symlink_metadata(path)
+        .map(|meta| (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_reparse_point_dir(_path: &Path) -> bool {
+    false
+}
+
+/// Returns `true` for Windows cloud placeholder files (e.g. OneDrive Files On-Demand).
+/// Callers must rely only on local metadata and never open file contents when this is `true`.
+#[cfg(windows)]
+pub(crate) fn is_cloud_placeholder_file(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    let attrs = metadata.file_attributes();
+    (attrs
+        & (FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_RECALL_ON_OPEN
+            | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS))
+        != 0
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_cloud_placeholder_file(_metadata: &fs::Metadata) -> bool {
+    false
+}
 
 pub(crate) fn is_ignored(path: &Path, ignore_paths: &[PathBuf]) -> bool {
     if ignore_paths.is_empty() {
@@ -42,6 +83,22 @@ pub fn scan_with_progress<F>(
 where
     F: Fn(&ArtifactItem) + Sync,
 {
+    let cancel = AtomicBool::new(false);
+    scan_cancellable(root, options, &cancel, on_item)
+}
+
+pub fn scan_cancellable<F>(
+    root: &Path,
+    options: &ScanOptions,
+    cancel: &AtomicBool,
+    on_item: F,
+) -> Result<ScanReport, DustoffError>
+where
+    F: Fn(&ArtifactItem) + Sync,
+{
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(ScanReport::default());
+    }
     if !root.exists() {
         return Err(DustoffError::RootNotFound(root.to_path_buf()));
     }
@@ -59,7 +116,10 @@ where
             for entry in children.iter_mut().flatten() {
                 if entry.file_type.is_dir() && !entry.file_type.is_symlink() {
                     let entry_path = entry.path();
-                    if entry.file_name == ".git" || is_ignored(&entry_path, &ignore_paths) {
+                    if entry.file_name == ".git"
+                        || is_ignored(&entry_path, &ignore_paths)
+                        || is_reparse_point_dir(&entry_path)
+                    {
                         entry.read_children_path = None;
                         continue;
                     }
@@ -85,6 +145,10 @@ where
     let mut errors: Vec<ScanErrorEntry> = Vec::new();
 
     for entry_result in walker {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(ScanReport::default());
+        }
+
         let entry = match entry_result {
             Ok(entry) => entry,
             Err(err) => {
@@ -106,12 +170,16 @@ where
         }
 
         let path = entry.path();
-        if is_ignored(&path, &options.ignore_paths) {
+        if is_ignored(&path, &options.ignore_paths) || is_reparse_point_dir(&path) {
             continue;
         }
         if let Some(ecosystem) = rules::match_artifact_with_custom(&path, &options.custom_rules) {
             candidates.push((path, ecosystem));
         }
+    }
+
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(ScanReport::default());
     }
 
     let cutoff = options.older_than_days.map(|days| {
@@ -123,15 +191,26 @@ where
 
     let computed: Vec<(ArtifactItem, Vec<ScanErrorEntry>)> = candidates
         .into_par_iter()
-        .map(|(artifact_path, ecosystem)| {
-            let (item, item_errors) = measure_artifact(artifact_path, ecosystem);
+        .filter_map(|(artifact_path, ecosystem)| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let (item, item_errors) =
+                measure_artifact_cancellable(artifact_path, ecosystem, cancel);
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
             let passes_filter = cutoff.is_none_or(|cutoff_time| item.last_modified <= cutoff_time);
             if passes_filter {
                 on_item(&item);
             }
-            (item, item_errors)
+            Some((item, item_errors))
         })
         .collect();
+
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(ScanReport::default());
+    }
 
     let mut items = Vec::new();
     let mut seen_paths = HashSet::new();
@@ -147,12 +226,16 @@ where
         }
     }
 
-    if options.include_system_caches {
-        let (cache_items, cache_errors) = system_caches::scan_system_caches(
+    if options.include_system_caches && !cancel.load(Ordering::Relaxed) {
+        let (cache_items, cache_errors) = system_caches::scan_system_caches_cancellable(
             options.older_than_days,
             &options.ignore_paths,
+            cancel,
             &on_item,
         );
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(ScanReport::default());
+        }
         errors.extend(cache_errors);
         for item in cache_items {
             if seen_paths.insert(item.path.clone()) {
@@ -176,19 +259,35 @@ where
     })
 }
 
-pub(crate) fn measure_artifact(
+pub(crate) fn measure_artifact_cancellable(
     artifact_path: PathBuf,
     ecosystem: Ecosystem,
+    cancel: &AtomicBool,
 ) -> (ArtifactItem, Vec<ScanErrorEntry>) {
     let mut size_bytes: u64 = 0;
     let mut file_count: u64 = 0;
     let mut newest_modified: Option<SystemTime> = None;
     let mut errors = Vec::new();
 
-    for entry_result in WalkDir::new(&artifact_path)
+    let walker = WalkDir::new(&artifact_path)
         .follow_links(false)
         .skip_hidden(false)
-    {
+        .process_read_dir(|_depth, _path, _state, children| {
+            for entry in children.iter_mut().flatten() {
+                if entry.file_type.is_dir()
+                    && !entry.file_type.is_symlink()
+                    && is_reparse_point_dir(&entry.path())
+                {
+                    entry.read_children_path = None;
+                }
+            }
+        });
+
+    for entry_result in walker {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+
         let entry = match entry_result {
             Ok(entry) => entry,
             Err(err) => {
@@ -208,6 +307,8 @@ pub(crate) fn measure_artifact(
         let entry_path = entry.path();
         match fs::symlink_metadata(&entry_path) {
             Ok(metadata) => {
+                // Fast-path: never touch contents of cloud placeholder files; use local metadata only.
+                let _is_placeholder = is_cloud_placeholder_file(&metadata);
                 size_bytes = size_bytes.saturating_add(metadata.len());
                 file_count = file_count.saturating_add(1);
                 if let Ok(modified) = metadata.modified() {

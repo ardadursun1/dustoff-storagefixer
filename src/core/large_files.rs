@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use jwalk::WalkDir;
@@ -33,6 +34,18 @@ pub fn find_large_files(
     root: &Path,
     options: &LargeFileOptions,
 ) -> Result<LargeFilesReport, DustoffError> {
+    let cancel = AtomicBool::new(false);
+    find_large_files_cancellable(root, options, &cancel)
+}
+
+pub fn find_large_files_cancellable(
+    root: &Path,
+    options: &LargeFileOptions,
+    cancel: &AtomicBool,
+) -> Result<LargeFilesReport, DustoffError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(empty_report(root, options.min_size_bytes));
+    }
     if !root.exists() {
         return Err(DustoffError::RootNotFound(root.to_path_buf()));
     }
@@ -51,7 +64,9 @@ pub fn find_large_files(
             for entry in children.iter_mut().flatten() {
                 if entry.file_type.is_dir() && !entry.file_type.is_symlink() {
                     let entry_path = entry.path();
-                    if scanner::is_ignored(&entry_path, &ignore_owned) {
+                    if scanner::is_ignored(&entry_path, &ignore_owned)
+                        || scanner::is_reparse_point_dir(&entry_path)
+                    {
                         entry.read_children_path = None;
                     }
                 }
@@ -59,6 +74,10 @@ pub fn find_large_files(
         });
 
     for entry_result in walker {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(empty_report(root, options.min_size_bytes));
+        }
+
         let entry = match entry_result {
             Ok(entry) => entry,
             Err(err) => {
@@ -83,42 +102,57 @@ pub fn find_large_files(
         candidate_files.push(path);
     }
 
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(empty_report(root, options.min_size_bytes));
+    }
+
     let min_size = options.min_size_bytes;
     let inspected: Vec<(Option<LargeFileItem>, Option<ScanErrorEntry>)> = candidate_files
         .into_par_iter()
-        .map(|path| match fs::symlink_metadata(&path) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                    return (None, None);
-                }
-                let size_bytes = meta.len();
-                if size_bytes < min_size {
-                    return (None, None);
-                }
-                let extension = path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .map(|ext| ext.to_ascii_lowercase());
-                let last_modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                (
-                    Some(LargeFileItem {
-                        path,
-                        size_bytes,
-                        extension,
-                        last_modified,
-                    }),
-                    None,
-                )
+        .filter_map(|path| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
             }
-            Err(err) => (
-                None,
-                Some(ScanErrorEntry {
-                    path: Some(path),
-                    message: err.to_string(),
-                }),
-            ),
+            Some(match fs::symlink_metadata(&path) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                        return Some((None, None));
+                    }
+                    // Fast-path: never touch contents of cloud placeholder files; use local metadata only.
+                    let _is_placeholder = scanner::is_cloud_placeholder_file(&meta);
+                    let size_bytes = meta.len();
+                    if size_bytes < min_size {
+                        return Some((None, None));
+                    }
+                    let extension = path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| ext.to_ascii_lowercase());
+                    let last_modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    (
+                        Some(LargeFileItem {
+                            path,
+                            size_bytes,
+                            extension,
+                            last_modified,
+                        }),
+                        None,
+                    )
+                }
+                Err(err) => (
+                    None,
+                    Some(ScanErrorEntry {
+                        path: Some(path),
+                        message: err.to_string(),
+                    }),
+                ),
+            })
         })
         .collect();
+
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(empty_report(root, options.min_size_bytes));
+    }
 
     let mut items = Vec::new();
     for (maybe_item, maybe_err) in inspected {
@@ -154,4 +188,15 @@ pub fn find_large_files(
         error_count,
         errors,
     })
+}
+
+fn empty_report(root: &Path, min_size_bytes: u64) -> LargeFilesReport {
+    LargeFilesReport {
+        root: root.to_path_buf(),
+        min_size_bytes,
+        total_size_bytes: 0,
+        items: Vec::new(),
+        error_count: 0,
+        errors: Vec::new(),
+    }
 }

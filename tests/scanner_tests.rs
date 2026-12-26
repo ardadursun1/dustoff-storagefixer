@@ -1,11 +1,12 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
 
-use dustoff_storagefixer::core::scanner::scan;
+use dustoff_storagefixer::core::scanner::{scan, scan_cancellable};
 use dustoff_storagefixer::core::system_caches::scan_system_caches_in;
 use dustoff_storagefixer::core::types::{DustoffError, Ecosystem, ScanOptions};
 
@@ -332,4 +333,21 @@ fn scans_fake_system_cache_directories_safely() {
     assert_eq!(items[0].path, valid_cache);
     assert_eq!(items[0].size_bytes, 10);
     assert_eq!(items[0].file_count, 1);
+}
+
+#[test]
+fn scan_cancellable_stops_immediately_when_cancelled() {
+    let tmp = TempDir::new().expect("tempdir");
+    let proj = tmp.path().join("rust-app");
+    write_file(&proj.join("Cargo.toml"), b"[package]\nname = \"demo\"");
+    write_file(&proj.join("target/debug/app"), b"binarydata");
+
+    let cancel = AtomicBool::new(true);
+    let report = scan_cancellable(tmp.path(), &ScanOptions::default(), &cancel, |_| {
+        panic!("callback should not fire when already cancelled");
+    })
+    .expect("cancelled scan returns cleanly");
+
+    assert!(report.items.is_empty());
+    assert_eq!(report.total_size_bytes, 0);
 }

@@ -1,14 +1,17 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use serde::Serialize;
 use tempfile::TempDir;
 
-use dustoff_storagefixer::core::analyzer::analyze_directory;
+use dustoff_storagefixer::core::analyzer::{analyze_directory, analyze_directory_cancellable};
 use dustoff_storagefixer::core::cleaner::clean_large_files;
-use dustoff_storagefixer::core::large_files::{find_large_files, LargeFileOptions};
+use dustoff_storagefixer::core::large_files::{
+    find_large_files, find_large_files_cancellable, LargeFileOptions,
+};
 use dustoff_storagefixer::core::types::{
     ArtifactItem, DeleteMode, DeleteReport, DirEntrySummary, DiskAnalysisReport, Ecosystem,
     LargeFileDeleteReport, LargeFileItem, LargeFilesReport,
@@ -166,4 +169,30 @@ fn core_reports_implement_serde_serialize() {
     assert_serialize::<LargeFileItem>();
     assert_serialize::<LargeFilesReport>();
     assert_serialize::<LargeFileDeleteReport>();
+}
+
+#[test]
+fn analyze_and_large_files_stop_immediately_when_cancelled() {
+    let tmp = TempDir::new().expect("tempdir");
+    write_bytes(&tmp.path().join("dir/big.bin"), 4_096);
+
+    let cancel = AtomicBool::new(true);
+
+    let analysis =
+        analyze_directory_cancellable(tmp.path(), &[], &cancel).expect("returns cleanly");
+    assert!(analysis.entries.is_empty());
+    assert_eq!(analysis.total_size_bytes, 0);
+
+    let large = find_large_files_cancellable(
+        tmp.path(),
+        &LargeFileOptions {
+            min_size_bytes: 1,
+            limit: None,
+            ignore_paths: Vec::new(),
+        },
+        &cancel,
+    )
+    .expect("returns cleanly");
+    assert!(large.items.is_empty());
+    assert_eq!(large.total_size_bytes, 0);
 }

@@ -1,4 +1,4 @@
-import { FolderOpen, Loader2, Moon, RefreshCw, Sun } from "lucide-react";
+import { FolderOpen, Loader2, Moon, RefreshCw, Sun, X } from "lucide-react";
 
 interface TopBarProps {
   currentPath: string;
@@ -6,6 +6,7 @@ interface TopBarProps {
   theme: "dark" | "light";
   onPickFolder: () => void;
   onRefresh: () => void;
+  onCancel: () => void;
   onToggleTheme: () => void;
 }
 
@@ -15,6 +16,7 @@ export function TopBar({
   theme,
   onPickFolder,
   onRefresh,
+  onCancel,
   onToggleTheme,
 }: TopBarProps) {
   return (
@@ -52,6 +54,22 @@ export function TopBar({
           <FolderOpen className="h-3.5 w-3.5" style={{ color: "var(--text-muted)" }} />
           <span>Klasör Seç</span>
         </button>
+
+        {isScanning && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors"
+            style={{
+              background: "var(--danger-bg)",
+              borderColor: "var(--danger-border)",
+              color: "var(--danger)",
+            }}
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>İptal</span>
+          </button>
+        )}
 
         <button
           type="button"
