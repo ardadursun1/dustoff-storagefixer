@@ -6,10 +6,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::get_default_path,
+            commands::get_quick_paths,
+            commands::reveal_in_explorer,
             commands::analyze_dir,
             commands::scan_artifacts,
             commands::scan_large_files,
             commands::delete_paths,
+            commands::delete_analyzed_paths,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

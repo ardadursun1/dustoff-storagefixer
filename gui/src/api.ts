@@ -5,11 +5,27 @@ import type {
   DeleteReport,
   DiskAnalysisReport,
   LargeFileItem,
+  QuickPath,
   ScanReport,
 } from "./types";
 
 export async function getDefaultPath(): Promise<string> {
   return invoke<string>("get_default_path");
+}
+
+export async function getQuickPaths(): Promise<QuickPath[]> {
+  return invoke<QuickPath[]>("get_quick_paths");
+}
+
+export async function revealInExplorer(path: string): Promise<void> {
+  return invoke<void>("reveal_in_explorer", { path });
+}
+
+export async function deleteAnalyzedPaths(
+  paths: string[],
+  permanent: boolean,
+): Promise<DeleteReport> {
+  return invoke<DeleteReport>("delete_analyzed_paths", { paths, permanent });
 }
 
 export async function analyzeDir(path: string): Promise<DiskAnalysisReport> {

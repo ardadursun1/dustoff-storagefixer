@@ -74,6 +74,12 @@ export interface DeleteReport {
 
 export type ActiveTab = "analyzer" | "quick-clean" | "large-files";
 
+export interface QuickPath {
+  label: string;
+  path: string;
+  kind: "home" | "downloads" | "drive";
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];

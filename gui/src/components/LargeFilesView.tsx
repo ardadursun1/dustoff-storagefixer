@@ -46,11 +46,11 @@ export function LargeFilesView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
+        className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2"
         style={{ borderColor: "var(--border)" }}
       >
         <div className="flex items-center gap-2 text-xs">
-          <span style={{ color: "var(--text-muted)" }}>Minimum Boyut:</span>
+          <span style={{ color: "var(--text-muted)" }}>Minimum:</span>
           <div className="flex items-center gap-1">
             {THRESHOLDS.map((t) => {
               const active = minSizeMb === t.value;
@@ -59,11 +59,11 @@ export function LargeFilesView({
                   key={t.value}
                   type="button"
                   onClick={() => onChangeThreshold(t.value)}
-                  className="cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+                  className="cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors"
                   style={{
-                    background: active ? "var(--accent-soft)" : "var(--bg)",
+                    background: active ? "var(--surface-hover)" : "transparent",
                     borderColor: active ? "var(--accent)" : "var(--border)",
-                    color: active ? "var(--accent)" : "var(--text-muted)",
+                    color: active ? "var(--text)" : "var(--text-muted)",
                   }}
                 >
                   {t.label}
@@ -74,12 +74,12 @@ export function LargeFilesView({
         </div>
 
         <div
-          className="tabular flex items-center gap-4 text-xs"
+          className="tabular flex items-center gap-4 font-mono text-[11px]"
           style={{ color: "var(--text-muted)" }}
         >
           <span>
             Bulunan:{" "}
-            <strong style={{ color: "var(--text)" }}>{items.length} dosya</strong>
+            <strong style={{ color: "var(--text)" }}>{items.length}</strong>
           </span>
           <span>
             Toplam:{" "}
@@ -93,7 +93,7 @@ export function LargeFilesView({
       <div className="min-h-0 flex-1 overflow-auto">
         {error && (
           <div
-            className="m-5 rounded-md border p-4 text-xs"
+            className="m-4 rounded-md border p-3 text-xs"
             style={{
               background: "var(--danger-bg)",
               borderColor: "var(--danger-border)",
@@ -106,7 +106,7 @@ export function LargeFilesView({
 
         {loading && items.length === 0 && (
           <div
-            className="flex h-64 items-center justify-center gap-2 text-sm"
+            className="flex h-64 items-center justify-center gap-2 text-xs"
             style={{ color: "var(--text-muted)" }}
           >
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -116,7 +116,7 @@ export function LargeFilesView({
 
         {!loading && !error && items.length === 0 && (
           <div
-            className="flex h-64 items-center justify-center text-sm"
+            className="flex h-64 items-center justify-center text-xs"
             style={{ color: "var(--text-muted)" }}
           >
             Seçilen eşiğin üzerinde dosya bulunamadı.
@@ -124,9 +124,9 @@ export function LargeFilesView({
         )}
 
         {items.length > 0 && (
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full table-fixed border-collapse text-left text-xs">
             <thead
-              className="sticky top-0 z-10 border-b text-[11px] uppercase tracking-wider"
+              className="sticky top-0 z-10 border-b text-[10px] uppercase tracking-wider"
               style={{
                 background: "var(--surface)",
                 borderColor: "var(--border)",
@@ -134,19 +134,20 @@ export function LargeFilesView({
               }}
             >
               <tr>
-                <th className="w-10 px-5 py-2.5">
+                <th className="w-10 px-4 py-2">
                   <input
                     type="checkbox"
                     checked={allSelected}
                     onChange={onToggleAll}
                     aria-label="Tümünü seç"
-                    className="h-3.5 w-3.5 cursor-pointer accent-amber-500"
+                    className="h-3.5 w-3.5 cursor-pointer"
+                    style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="w-24 px-2 py-2.5 font-medium">Uzantı</th>
-                <th className="w-28 px-3 py-2.5 text-right font-medium">Boyut</th>
-                <th className="w-28 px-3 py-2.5 text-right font-medium">Tarih</th>
-                <th className="px-5 py-2.5 font-medium">Dosya Yolu</th>
+                <th className="w-20 px-2 py-2 font-medium">Uzantı</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">Boyut</th>
+                <th className="w-28 px-2 py-2 text-right font-medium">Tarih</th>
+                <th className="px-4 py-2 font-medium">Dosya Yolu</th>
               </tr>
             </thead>
             <tbody>
@@ -159,21 +160,22 @@ export function LargeFilesView({
                     className="cursor-pointer border-b transition-colors"
                     style={{
                       borderColor: "var(--border)",
-                      background: isSelected ? "var(--accent-soft)" : "transparent",
+                      background: isSelected ? "var(--surface-hover)" : "transparent",
                     }}
                   >
-                    <td className="px-5 py-2.5">
+                    <td className="px-4 py-1.5">
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => onToggleItem(item.path)}
                         onClick={(e) => e.stopPropagation()}
-                        className="h-3.5 w-3.5 cursor-pointer accent-amber-500"
+                        className="h-3.5 w-3.5 cursor-pointer"
+                        style={{ accentColor: "var(--accent)" }}
                       />
                     </td>
-                    <td className="px-2 py-2.5">
+                    <td className="px-2 py-1.5">
                       <span
-                        className="inline-flex rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase"
+                        className="inline-flex rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase"
                         style={{
                           background: "var(--bg)",
                           borderColor: "var(--border)",
@@ -184,19 +186,19 @@ export function LargeFilesView({
                       </span>
                     </td>
                     <td
-                      className="tabular px-3 py-2.5 text-right font-medium"
+                      className="tabular px-2 py-1.5 text-right font-mono text-[11px] font-medium"
                       style={{ color: "var(--text)" }}
                     >
                       {formatBytes(item.size_bytes)}
                     </td>
                     <td
-                      className="tabular px-3 py-2.5 text-right"
+                      className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                     >
                       {formatRelativeTime(item.last_modified)}
                     </td>
                     <td
-                      className="truncate px-5 py-2.5 font-mono text-[11px]"
+                      className="truncate px-4 py-1.5 font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                       title={item.path}
                     >

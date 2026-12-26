@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   analyzeDir,
+  deleteAnalyzedPaths,
   deletePaths,
   getDefaultPath,
+  getQuickPaths,
   pickDirectory,
+  revealInExplorer,
   scanArtifacts,
   scanLargeFiles,
 } from "./api";
@@ -20,10 +23,12 @@ import type {
   DeleteReport,
   DiskAnalysisReport,
   LargeFileItem,
+  QuickPath,
   ScanReport,
 } from "./types";
 
 interface PendingDelete {
+  scope: "analyzed" | "artifacts";
   paths: string[];
   totalBytes: number;
   permanent: boolean;
@@ -33,11 +38,15 @@ export function App() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [activeTab, setActiveTab] = useState<ActiveTab>("analyzer");
   const [currentPath, setCurrentPath] = useState<string>("");
+  const [quickPaths, setQuickPaths] = useState<QuickPath[]>([]);
 
   const [analysisReport, setAnalysisReport] =
     useState<DiskAnalysisReport | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [selectedAnalyzed, setSelectedAnalyzed] = useState<Set<string>>(
+    new Set(),
+  );
 
   const [includeSystem, setIncludeSystem] = useState(false);
   const [artifactReport, setArtifactReport] = useState<ScanReport | null>(null);
@@ -69,6 +78,9 @@ export function App() {
     getDefaultPath()
       .then((path) => setCurrentPath(path))
       .catch(() => setCurrentPath("."));
+    getQuickPaths()
+      .then((items) => setQuickPaths(items))
+      .catch(() => setQuickPaths([]));
   }, []);
 
   const runAnalysis = useCallback(async (path: string) => {
@@ -78,6 +90,7 @@ export function App() {
     try {
       const report = await analyzeDir(path);
       setAnalysisReport(report);
+      setSelectedAnalyzed(new Set());
     } catch (err) {
       setAnalysisError(String(err));
     } finally {
@@ -152,6 +165,14 @@ export function App() {
     else void runLargeFileScan(currentPath, minSizeMb);
   };
 
+  const handleRevealInExplorer = async (path: string) => {
+    try {
+      await revealInExplorer(path);
+    } catch (err) {
+      setAnalysisError(String(err));
+    }
+  };
+
   const toggleInSet = (
     setter: React.Dispatch<React.SetStateAction<Set<string>>>,
     path: string,
@@ -165,12 +186,24 @@ export function App() {
   };
 
   const openDeleteModal = (permanent: boolean) => {
-    if (activeTab === "quick-clean") {
+    if (activeTab === "analyzer") {
+      const items = (analysisReport?.entries ?? []).filter((entry) =>
+        selectedAnalyzed.has(entry.path),
+      );
+      if (items.length === 0) return;
+      setPendingDelete({
+        scope: "analyzed",
+        paths: items.map((i) => i.path),
+        totalBytes: items.reduce((sum, i) => sum + i.size_bytes, 0),
+        permanent,
+      });
+    } else if (activeTab === "quick-clean") {
       const items = (artifactReport?.items ?? []).filter((item) =>
         selectedArtifacts.has(item.path),
       );
       if (items.length === 0) return;
       setPendingDelete({
+        scope: "artifacts",
         paths: items.map((i) => i.path),
         totalBytes: items.reduce((sum, i) => sum + i.size_bytes, 0),
         permanent,
@@ -181,6 +214,7 @@ export function App() {
       );
       if (items.length === 0) return;
       setPendingDelete({
+        scope: "artifacts",
         paths: items.map((i) => i.path),
         totalBytes: items.reduce((sum, i) => sum + i.size_bytes, 0),
         permanent,
@@ -192,13 +226,19 @@ export function App() {
     if (!pendingDelete) return;
     setIsDeleting(true);
     try {
-      const report = await deletePaths(
-        pendingDelete.paths,
-        pendingDelete.permanent,
-      );
+      const report =
+        pendingDelete.scope === "analyzed"
+          ? await deleteAnalyzedPaths(
+              pendingDelete.paths,
+              pendingDelete.permanent,
+            )
+          : await deletePaths(pendingDelete.paths, pendingDelete.permanent);
       setLastDeleteReport(report);
+      const scope = pendingDelete.scope;
       setPendingDelete(null);
-      if (activeTab === "quick-clean") {
+      if (scope === "analyzed") {
+        await runAnalysis(currentPath);
+      } else if (activeTab === "quick-clean") {
         await runArtifactScan(currentPath, includeSystem);
       } else if (activeTab === "large-files") {
         await runLargeFileScan(currentPath, minSizeMb);
@@ -207,7 +247,9 @@ export function App() {
       setLastDeleteReport({
         mode: pendingDelete.permanent ? "Permanent" : "Trash",
         deleted_items: [],
-        failed_items: [{ path: pendingDelete.paths[0] ?? "", reason: String(err) }],
+        failed_items: [
+          { path: pendingDelete.paths[0] ?? "", reason: String(err) },
+        ],
         reclaimed_bytes: 0,
       });
       setPendingDelete(null);
@@ -223,7 +265,13 @@ export function App() {
       className="flex h-screen w-screen overflow-hidden"
       style={{ background: "var(--bg)", color: "var(--text)" }}
     >
-      <Sidebar activeTab={activeTab} onSelectTab={setActiveTab} />
+      <Sidebar
+        activeTab={activeTab}
+        currentPath={currentPath}
+        quickPaths={quickPaths}
+        onSelectTab={setActiveTab}
+        onSelectPath={(path) => setCurrentPath(path)}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
@@ -250,7 +298,27 @@ export function App() {
               report={analysisReport}
               loading={analysisLoading}
               error={analysisError}
+              selected={selectedAnalyzed}
               onNavigate={(path) => setCurrentPath(path)}
+              onToggleItem={(path) => toggleInSet(setSelectedAnalyzed, path)}
+              onToggleAll={() => {
+                const entries = analysisReport?.entries ?? [];
+                setSelectedAnalyzed((prev) =>
+                  prev.size === entries.length
+                    ? new Set()
+                    : new Set(entries.map((e) => e.path)),
+                );
+              }}
+              onRevealInExplorer={(path) => void handleRevealInExplorer(path)}
+              onQuickTrash={(path, sizeBytes) =>
+                setPendingDelete({
+                  scope: "analyzed",
+                  paths: [path],
+                  totalBytes: sizeBytes,
+                  permanent: false,
+                })
+              }
+              onRequestDelete={openDeleteModal}
             />
           )}
 

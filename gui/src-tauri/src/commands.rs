@@ -1,6 +1,9 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::SystemTime;
+
+use serde::Serialize;
 
 use dustoff_storagefixer::core::analyzer;
 use dustoff_storagefixer::core::cleaner;
@@ -13,6 +16,98 @@ use dustoff_storagefixer::core::types::{
     ArtifactItem, DeleteMode, DeleteReport, DiskAnalysisReport, Ecosystem, FailedItem,
     LargeFileItem, ScanOptions, ScanReport,
 };
+
+#[derive(Debug, Clone, Serialize)]
+pub struct QuickPath {
+    pub label: String,
+    pub path: String,
+    pub kind: String,
+}
+
+fn strip_windows_verbatim(raw: &str) -> &str {
+    raw.strip_prefix("\\\\?\\").unwrap_or(raw)
+}
+
+fn normalize_for_guard(path: &Path) -> String {
+    let raw = strip_windows_verbatim(&path.to_string_lossy()).to_string();
+    #[cfg(target_os = "windows")]
+    {
+        let replaced = raw.replace('/', "\\");
+        let trimmed = replaced.trim_end_matches('\\');
+        if trimmed.len() == 2 && trimmed.as_bytes().get(1) == Some(&b':') {
+            format!("{}\\", trimmed.to_ascii_lowercase())
+        } else {
+            trimmed.to_ascii_lowercase()
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let trimmed = raw.trim_end_matches('/');
+        if trimmed.is_empty() {
+            "/".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+}
+
+fn is_protected_single_path(path: &Path) -> bool {
+    let norm = normalize_for_guard(path);
+
+    #[cfg(target_os = "windows")]
+    {
+        // Drive roots such as C:\, D:\
+        if norm.len() == 3 && norm.as_bytes().get(1) == Some(&b':') && norm.ends_with('\\') {
+            return true;
+        }
+        let protected = [
+            "c:\\windows",
+            "c:\\program files",
+            "c:\\program files (x86)",
+            "c:\\users",
+            "c:\\programdata",
+            "c:\\system volume information",
+            "c:\\$recycle.bin",
+        ];
+        protected.iter().any(|entry| norm == *entry)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let protected = [
+            "/",
+            "/system",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/etc",
+            "/var",
+            "/lib",
+            "/boot",
+            "/dev",
+            "/proc",
+            "/sys",
+            "/applications",
+            "/library",
+            "/users",
+            "/home",
+        ];
+        let lower = norm.to_ascii_lowercase();
+        protected.iter().any(|entry| lower == *entry)
+    }
+}
+
+fn is_protected_system_path(path: &Path) -> bool {
+    if is_protected_single_path(path) {
+        return true;
+    }
+    if let Ok(canon) = fs::canonicalize(path) {
+        if is_protected_single_path(&canon) {
+            return true;
+        }
+    }
+    false
+}
 
 #[tauri::command]
 pub async fn get_default_path() -> Result<String, String> {
@@ -30,6 +125,106 @@ pub async fn get_default_path() -> Result<String, String> {
     })
     .await
     .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn get_quick_paths() -> Result<Vec<QuickPath>, String> {
+    tokio::task::spawn_blocking(|| {
+        let mut items = Vec::new();
+
+        if let Some(home) = dirs::home_dir() {
+            if home.exists() {
+                items.push(QuickPath {
+                    label: "Ana Dizin".to_string(),
+                    path: home.to_string_lossy().into_owned(),
+                    kind: "home".to_string(),
+                });
+            }
+        }
+
+        if let Some(downloads) = dirs::download_dir() {
+            if downloads.exists() {
+                items.push(QuickPath {
+                    label: "İndirilenler".to_string(),
+                    path: downloads.to_string_lossy().into_owned(),
+                    kind: "downloads".to_string(),
+                });
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            for letter in b'A'..=b'Z' {
+                let drive = format!("{}:\\", letter as char);
+                if Path::new(&drive).exists() {
+                    items.push(QuickPath {
+                        label: drive.clone(),
+                        path: drive,
+                        kind: "drive".to_string(),
+                    });
+                }
+            }
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            items.push(QuickPath {
+                label: "/".to_string(),
+                path: "/".to_string(),
+                kind: "drive".to_string(),
+            });
+        }
+
+        items
+    })
+    .await
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let target = PathBuf::from(&path);
+        if !target.exists() {
+            return Err(format!("Yol bulunamadı: {path}"));
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let cleaned = strip_windows_verbatim(&path).replace('/', "\\");
+            Command::new("explorer")
+                .arg(format!("/select,{cleaned}"))
+                .spawn()
+                .map_err(|err| format!("Dosya gezgini açılamadı: {err}"))?;
+            Ok(())
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            Command::new("open")
+                .arg("-R")
+                .arg(&target)
+                .spawn()
+                .map_err(|err| format!("Finder açılamadı: {err}"))?;
+            Ok(())
+        }
+
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            let dir_to_open = if target.is_dir() {
+                target.as_path()
+            } else {
+                target.parent().unwrap_or(Path::new("/"))
+            };
+            Command::new("xdg-open")
+                .arg(dir_to_open)
+                .spawn()
+                .map_err(|err| format!("Dosya yöneticisi açılamadı: {err}"))?;
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -78,6 +273,112 @@ pub async fn scan_large_files(path: String, min_size_mb: u64) -> Result<Vec<Larg
         let report =
             large_files::find_large_files(&target, &options).map_err(|err| err.to_string())?;
         Ok(report.items)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_analyzed_paths(
+    paths: Vec<String>,
+    permanent: bool,
+) -> Result<DeleteReport, String> {
+    tokio::task::spawn_blocking(move || {
+        let mode = if permanent {
+            DeleteMode::Permanent
+        } else {
+            DeleteMode::Trash
+        };
+
+        let mut report = DeleteReport {
+            mode,
+            ..Default::default()
+        };
+
+        for raw_path in paths {
+            let path = PathBuf::from(&raw_path);
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(meta) => meta,
+                Err(err) => {
+                    report.failed_items.push(FailedItem {
+                        path,
+                        reason: err.to_string(),
+                    });
+                    continue;
+                }
+            };
+
+            if metadata.file_type().is_symlink() {
+                report.failed_items.push(FailedItem {
+                    path,
+                    reason: "Sembolik bağlantı silme güvenlik nedeniyle reddedildi".to_string(),
+                });
+                continue;
+            }
+
+            if is_protected_system_path(&path) {
+                report.failed_items.push(FailedItem {
+                    path,
+                    reason: "Kritik sistem dizini silme güvenlik nedeniyle engellendi".to_string(),
+                });
+                continue;
+            }
+
+            let is_dir = metadata.file_type().is_dir();
+            let is_file = metadata.file_type().is_file();
+            if !is_dir && !is_file {
+                report.failed_items.push(FailedItem {
+                    path,
+                    reason: "Hedef bir dosya veya klasör değil".to_string(),
+                });
+                continue;
+            }
+
+            let (size_bytes, file_count) = if is_file {
+                (metadata.len(), 1)
+            } else {
+                match analyzer::analyze_directory(&path, &[]) {
+                    Ok(info) => (info.total_size_bytes, info.total_file_count),
+                    Err(_) => (0, 0),
+                }
+            };
+
+            let result = match mode {
+                DeleteMode::DryRun => Ok(()),
+                DeleteMode::Trash => trash::delete(&path).map_err(|err| err.to_string()),
+                DeleteMode::Permanent => {
+                    if is_file {
+                        fs::remove_file(&path).map_err(|err| err.to_string())
+                    } else {
+                        fs::remove_dir_all(&path).map_err(|err| err.to_string())
+                    }
+                }
+            };
+
+            match result {
+                Ok(()) => {
+                    let project_root = path
+                        .parent()
+                        .map(|p| p.to_path_buf())
+                        .unwrap_or_else(|| path.clone());
+                    let last_modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(size_bytes);
+                    report.deleted_items.push(ArtifactItem {
+                        path,
+                        project_root,
+                        ecosystem: Ecosystem::Custom,
+                        size_bytes,
+                        file_count,
+                        last_modified,
+                    });
+                }
+                Err(reason) => {
+                    report.failed_items.push(FailedItem { path, reason });
+                }
+            }
+        }
+
+        Ok(report)
     })
     .await
     .map_err(|err| err.to_string())?
@@ -180,7 +481,8 @@ pub async fn delete_paths(paths: Vec<String>, permanent: bool) -> Result<DeleteR
         }
 
         if !dir_items.is_empty() {
-            let dir_report = cleaner::clean_artifacts_with_rules(&dir_items, mode, &cfg.custom_rules);
+            let dir_report =
+                cleaner::clean_artifacts_with_rules(&dir_items, mode, &cfg.custom_rules);
             report.reclaimed_bytes = report
                 .reclaimed_bytes
                 .saturating_add(dir_report.reclaimed_bytes);

@@ -19,57 +19,37 @@ export function TopBar({
 }: TopBarProps) {
   return (
     <header
-      className="flex h-14 shrink-0 items-center gap-3 border-b px-4"
+      className="relative flex h-11 shrink-0 items-center gap-2 border-b px-3"
       style={{
         background: "var(--surface)",
         borderColor: "var(--border)",
       }}
     >
       <div
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-md border px-3 py-1.5 text-xs"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md border px-2.5 py-1 text-xs"
         style={{
           background: "var(--bg)",
           borderColor: "var(--border)",
         }}
         title={currentPath}
       >
-        <span
-          className="shrink-0 font-medium"
-          style={{ color: "var(--text-muted)" }}
-        >
-          Dizin
-        </span>
         <span className="truncate font-mono" style={{ color: "var(--text)" }}>
-          {currentPath || "Yükleniyor..."}
+          {currentPath || "..."}
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
-        {isScanning && (
-          <div
-            className="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium"
-            style={{
-              background: "var(--accent-soft)",
-              borderColor: "var(--accent)",
-              color: "var(--accent)",
-            }}
-          >
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            <span>Taranıyor</span>
-          </div>
-        )}
-
+      <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           onClick={onPickFolder}
-          className="flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
+          className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors"
           style={{
             background: "var(--bg)",
             borderColor: "var(--border)",
             color: "var(--text)",
           }}
         >
-          <FolderOpen className="h-3.5 w-3.5" />
+          <FolderOpen className="h-3.5 w-3.5" style={{ color: "var(--text-muted)" }} />
           <span>Klasör Seç</span>
         </button>
 
@@ -77,21 +57,30 @@ export function TopBar({
           type="button"
           onClick={onRefresh}
           disabled={isScanning || !currentPath}
-          className="flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
           style={{
             background: "var(--accent)",
             color: "var(--accent-fg)",
           }}
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? "animate-spin" : ""}`} />
-          <span>Tara</span>
+          {isScanning ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Taranıyor...</span>
+            </>
+          ) : (
+            <>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Tara</span>
+            </>
+          )}
         </button>
 
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label="Temayı değiştir"
-          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border transition-colors"
+          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border transition-colors"
           style={{
             background: "var(--bg)",
             borderColor: "var(--border)",
@@ -99,12 +88,24 @@ export function TopBar({
           }}
         >
           {theme === "dark" ? (
-            <Sun className="h-4 w-4" />
+            <Sun className="h-3.5 w-3.5" />
           ) : (
-            <Moon className="h-4 w-4" />
+            <Moon className="h-3.5 w-3.5" />
           )}
         </button>
       </div>
+
+      {isScanning && (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden"
+          style={{ background: "var(--bar-track)" }}
+        >
+          <div
+            className="scan-bar-indicator h-full"
+            style={{ background: "var(--accent)" }}
+          />
+        </div>
+      )}
     </header>
   );
 }

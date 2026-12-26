@@ -1,4 +1,12 @@
-import { AlertTriangle, ChevronRight, File, Folder, Loader2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronRight,
+  File,
+  Folder,
+  FolderSearch,
+  Loader2,
+  Trash2,
+} from "lucide-react";
 
 import {
   formatBytes,
@@ -6,41 +14,75 @@ import {
   splitPathSegments,
   type DiskAnalysisReport,
 } from "../types";
+import { ActionFooter } from "./QuickCleanView";
+
+const SEGMENT_COLORS = [
+  "#3b82f6",
+  "#64748b",
+  "#475569",
+  "#52525b",
+  "#3f3f46",
+  "#27272a",
+];
 
 interface DiskAnalyzerViewProps {
   report: DiskAnalysisReport | null;
   loading: boolean;
   error: string | null;
+  selected: Set<string>;
   onNavigate: (path: string) => void;
+  onToggleItem: (path: string) => void;
+  onToggleAll: () => void;
+  onRevealInExplorer: (path: string) => void;
+  onQuickTrash: (path: string, sizeBytes: number) => void;
+  onRequestDelete: (permanent: boolean) => void;
 }
 
 export function DiskAnalyzerView({
   report,
   loading,
   error,
+  selected,
   onNavigate,
+  onToggleItem,
+  onToggleAll,
+  onRevealInExplorer,
+  onQuickTrash,
+  onRequestDelete,
 }: DiskAnalyzerViewProps) {
   const segments = report ? splitPathSegments(report.root) : [];
+  const entries = report?.entries ?? [];
+  const allSelected = entries.length > 0 && selected.size === entries.length;
+  const selectedSize = entries
+    .filter((entry) => selected.has(entry.path))
+    .reduce((acc, entry) => acc + entry.size_bytes, 0);
+
+  const topFive = entries.slice(0, 5);
+  const topFiveSum = topFive.reduce((acc, entry) => acc + entry.size_bytes, 0);
+  const otherBytes = report
+    ? Math.max(0, report.total_size_bytes - topFiveSum)
+    : 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* Breadcrumb bar */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3"
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
         style={{ borderColor: "var(--border)" }}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5 text-xs">
           {segments.map((seg, idx) => (
-            <div key={seg.path} className="flex items-center gap-1">
+            <div key={seg.path} className="flex items-center gap-0.5">
               {idx > 0 && (
                 <ChevronRight
-                  className="h-3.5 w-3.5 shrink-0"
+                  className="h-3 w-3 shrink-0"
                   style={{ color: "var(--text-muted)" }}
                 />
               )}
               <button
                 type="button"
                 onClick={() => onNavigate(seg.path)}
-                className="cursor-pointer rounded px-1.5 py-0.5 font-mono transition-colors hover:underline"
+                className="cursor-pointer rounded px-1 py-0.5 font-mono text-[11px] transition-colors hover:underline"
                 style={{
                   color:
                     idx === segments.length - 1
@@ -57,7 +99,7 @@ export function DiskAnalyzerView({
 
         {report && (
           <div
-            className="tabular flex shrink-0 items-center gap-4 text-xs"
+            className="tabular flex shrink-0 items-center gap-4 font-mono text-[11px]"
             style={{ color: "var(--text-muted)" }}
           >
             <span>
@@ -65,6 +107,10 @@ export function DiskAnalyzerView({
               <strong style={{ color: "var(--text)" }}>
                 {formatBytes(report.total_size_bytes)}
               </strong>
+            </span>
+            <span>
+              Öğe:{" "}
+              <strong style={{ color: "var(--text)" }}>{entries.length}</strong>
             </span>
             <span>
               Dosya:{" "}
@@ -75,20 +121,99 @@ export function DiskAnalyzerView({
             {report.error_count > 0 && (
               <span
                 className="flex items-center gap-1"
-                style={{ color: "var(--accent)" }}
+                style={{ color: "var(--text-muted)" }}
+                title="İzin veya okuma hatası nedeniyle atlanan öğe sayısı"
               >
-                <AlertTriangle className="h-3.5 w-3.5" />
-                {report.error_count} atlandı
+                <AlertTriangle className="h-3 w-3" />
+                {report.error_count} erişim hatası
               </span>
             )}
           </div>
         )}
       </div>
 
+      {/* Segmented Storage Distribution Bar */}
+      {report && report.total_size_bytes > 0 && entries.length > 0 && (
+        <div
+          className="border-b px-4 py-2.5"
+          style={{ borderColor: "var(--border)", background: "var(--surface)" }}
+        >
+          <div
+            className="flex h-2.5 w-full overflow-hidden rounded-sm"
+            style={{ background: "var(--bar-track)" }}
+          >
+            {topFive.map((entry, idx) => (
+              <div
+                key={entry.path}
+                title={`${entry.name} — ${formatBytes(entry.size_bytes)} (${entry.percentage.toFixed(1)}%)`}
+                className="h-full border-r last:border-r-0"
+                style={{
+                  width: `${Math.max(0.5, entry.percentage)}%`,
+                  background: SEGMENT_COLORS[idx % SEGMENT_COLORS.length],
+                  borderColor: "var(--bg)",
+                }}
+              />
+            ))}
+            {otherBytes > 0 && (
+              <div
+                title={`Diğer — ${formatBytes(otherBytes)}`}
+                className="h-full"
+                style={{
+                  width: `${(otherBytes / report.total_size_bytes) * 100}%`,
+                  background: SEGMENT_COLORS[5],
+                }}
+              />
+            )}
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+            {topFive.map((entry, idx) => (
+              <div key={entry.path} className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-[2px]"
+                  style={{
+                    background: SEGMENT_COLORS[idx % SEGMENT_COLORS.length],
+                  }}
+                />
+                <span
+                  className="max-w-[140px] truncate"
+                  style={{ color: "var(--text)" }}
+                  title={entry.name}
+                >
+                  {entry.name}
+                </span>
+                <span
+                  className="tabular font-mono text-[10px]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  {formatBytes(entry.size_bytes)}
+                </span>
+              </div>
+            ))}
+            {otherBytes > 0 && (
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-[2px]"
+                  style={{ background: SEGMENT_COLORS[5] }}
+                />
+                <span style={{ color: "var(--text-muted)" }}>Diğer</span>
+                <span
+                  className="tabular font-mono text-[10px]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  {formatBytes(otherBytes)}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main table */}
       <div className="min-h-0 flex-1 overflow-auto">
         {error && (
           <div
-            className="m-5 rounded-md border p-4 text-xs"
+            className="m-4 rounded-md border p-3 text-xs"
             style={{
               background: "var(--danger-bg)",
               borderColor: "var(--danger-border)",
@@ -101,7 +226,7 @@ export function DiskAnalyzerView({
 
         {loading && !report && (
           <div
-            className="flex h-64 items-center justify-center gap-2 text-sm"
+            className="flex h-64 items-center justify-center gap-2 text-xs"
             style={{ color: "var(--text-muted)" }}
           >
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -109,19 +234,19 @@ export function DiskAnalyzerView({
           </div>
         )}
 
-        {!loading && !error && report && report.entries.length === 0 && (
+        {!loading && !error && report && entries.length === 0 && (
           <div
-            className="flex h-64 items-center justify-center text-sm"
+            className="flex h-64 items-center justify-center text-xs"
             style={{ color: "var(--text-muted)" }}
           >
             Bu klasörde gösterilecek öğe bulunamadı.
           </div>
         )}
 
-        {report && report.entries.length > 0 && (
-          <table className="w-full border-collapse text-left text-xs">
+        {entries.length > 0 && (
+          <table className="w-full table-fixed border-collapse text-left text-xs">
             <thead
-              className="sticky top-0 z-10 border-b text-[11px] uppercase tracking-wider"
+              className="sticky top-0 z-10 border-b text-[10px] uppercase tracking-wider"
               style={{
                 background: "var(--surface)",
                 borderColor: "var(--border)",
@@ -129,98 +254,167 @@ export function DiskAnalyzerView({
               }}
             >
               <tr>
-                <th className="px-5 py-2.5 font-medium">Ad</th>
-                <th className="w-56 px-3 py-2.5 font-medium">Dağılım</th>
-                <th className="w-20 px-3 py-2.5 text-right font-medium">Yüzde</th>
-                <th className="w-28 px-3 py-2.5 text-right font-medium">Boyut</th>
-                <th className="w-24 px-3 py-2.5 text-right font-medium">Dosya</th>
-                <th className="w-28 px-5 py-2.5 text-right font-medium">Tarih</th>
+                <th className="w-10 px-4 py-2">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={onToggleAll}
+                    aria-label="Tümünü seç"
+                    className="h-3.5 w-3.5 cursor-pointer"
+                    style={{ accentColor: "var(--accent)" }}
+                  />
+                </th>
+                <th className="px-2 py-2 font-medium">Ad</th>
+                <th className="w-40 px-3 py-2 font-medium">Dağılım</th>
+                <th className="w-16 px-2 py-2 text-right font-medium">%</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">Boyut</th>
+                <th className="w-20 px-2 py-2 text-right font-medium">Dosya</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">Tarih</th>
+                <th className="w-16 px-3 py-2 text-right font-medium" aria-label="İşlemler" />
               </tr>
             </thead>
             <tbody>
-              {report.entries.map((entry) => (
-                <tr
-                  key={entry.path}
-                  onClick={() => {
-                    if (entry.is_dir) onNavigate(entry.path);
-                  }}
-                  className={`border-b transition-colors ${entry.is_dir ? "cursor-pointer" : ""}`}
-                  style={{ borderColor: "var(--border)" }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "var(--surface-hover)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "transparent";
-                  }}
-                >
-                  <td className="px-5 py-2.5">
-                    <div className="flex items-center gap-2.5">
-                      {entry.is_dir ? (
-                        <Folder
-                          className="h-4 w-4 shrink-0"
-                          style={{ color: "var(--accent)" }}
-                        />
-                      ) : (
-                        <File
-                          className="h-4 w-4 shrink-0"
-                          style={{ color: "var(--text-muted)" }}
-                        />
-                      )}
-                      <span
-                        className={`truncate font-medium ${entry.is_dir ? "" : "font-normal"}`}
-                        style={{ color: "var(--text)" }}
-                        title={entry.path}
-                      >
-                        {entry.name}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div
-                      className="h-2 w-full overflow-hidden rounded-sm"
-                      style={{ background: "var(--bar-track)" }}
+              {entries.map((entry) => {
+                const isSelected = selected.has(entry.path);
+                return (
+                  <tr
+                    key={entry.path}
+                    onClick={() => {
+                      if (entry.is_dir) onNavigate(entry.path);
+                    }}
+                    className={`group border-b transition-colors ${entry.is_dir ? "cursor-pointer" : ""}`}
+                    style={{
+                      borderColor: "var(--border)",
+                      background: isSelected ? "var(--surface-hover)" : "transparent",
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isSelected) {
+                        e.currentTarget.style.background = "var(--surface-hover)";
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isSelected) {
+                        e.currentTarget.style.background = "transparent";
+                      }
+                    }}
+                  >
+                    <td
+                      className="px-4 py-1.5"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <div
-                        className="h-full rounded-sm transition-all duration-200"
-                        style={{
-                          width: `${Math.max(entry.percentage > 0 ? 1.5 : 0, Math.min(100, entry.percentage))}%`,
-                          background: entry.is_dir
-                            ? "var(--accent)"
-                            : "var(--text-muted)",
-                        }}
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => onToggleItem(entry.path)}
+                        aria-label={`${entry.name} seç`}
+                        className="h-3.5 w-3.5 cursor-pointer"
+                        style={{ accentColor: "var(--accent)" }}
                       />
-                    </div>
-                  </td>
-                  <td
-                    className="tabular px-3 py-2.5 text-right"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    {entry.percentage.toFixed(1)}%
-                  </td>
-                  <td
-                    className="tabular px-3 py-2.5 text-right font-medium"
-                    style={{ color: "var(--text)" }}
-                  >
-                    {formatBytes(entry.size_bytes)}
-                  </td>
-                  <td
-                    className="tabular px-3 py-2.5 text-right"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    {entry.file_count.toLocaleString("tr-TR")}
-                  </td>
-                  <td
-                    className="tabular px-5 py-2.5 text-right"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    {formatRelativeTime(entry.last_modified)}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {entry.is_dir ? (
+                          <Folder
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: "var(--accent)" }}
+                          />
+                        ) : (
+                          <File
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: "var(--text-muted)" }}
+                          />
+                        )}
+                        <span
+                          className={`truncate ${entry.is_dir ? "font-medium" : "font-normal"}`}
+                          style={{ color: "var(--text)" }}
+                          title={entry.path}
+                        >
+                          {entry.name}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <div
+                        className="h-1.5 w-full overflow-hidden rounded-[2px]"
+                        style={{ background: "var(--bar-track)" }}
+                      >
+                        <div
+                          className="h-full rounded-[2px]"
+                          style={{
+                            width: `${Math.max(entry.percentage > 0 ? 1.5 : 0, Math.min(100, entry.percentage))}%`,
+                            background: entry.is_dir
+                              ? "var(--accent)"
+                              : "var(--text-muted)",
+                          }}
+                        />
+                      </div>
+                    </td>
+                    <td
+                      className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {entry.percentage.toFixed(1)}%
+                    </td>
+                    <td
+                      className="tabular px-2 py-1.5 text-right font-mono text-[11px] font-medium"
+                      style={{ color: "var(--text)" }}
+                    >
+                      {formatBytes(entry.size_bytes)}
+                    </td>
+                    <td
+                      className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {entry.file_count.toLocaleString("tr-TR")}
+                    </td>
+                    <td
+                      className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {formatRelativeTime(entry.last_modified)}
+                    </td>
+                    <td
+                      className="px-3 py-1.5 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => onRevealInExplorer(entry.path)}
+                          title="Gezginde Göster"
+                          aria-label="Gezginde Göster"
+                          className="cursor-pointer rounded p-1 transition-colors hover:bg-[var(--bg)]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          <FolderSearch className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onQuickTrash(entry.path, entry.size_bytes)}
+                          title="Çöp Kutusu'na Gönder"
+                          aria-label="Çöp Kutusu'na Gönder"
+                          className="cursor-pointer rounded p-1 transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger)]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
       </div>
+
+      {selected.size > 0 && (
+        <ActionFooter
+          selectedCount={selected.size}
+          selectedSize={selectedSize}
+          onRequestDelete={onRequestDelete}
+        />
+      )}
     </div>
   );
 }
