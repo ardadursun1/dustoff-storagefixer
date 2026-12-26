@@ -13,6 +13,17 @@ use crate::core::types::{
 const SECONDS_PER_DAY: u64 = 86_400;
 
 pub fn scan(root: &Path, options: &ScanOptions) -> Result<ScanReport, DustoffError> {
+    scan_with_progress(root, options, |_| {})
+}
+
+pub fn scan_with_progress<F>(
+    root: &Path,
+    options: &ScanOptions,
+    on_item: F,
+) -> Result<ScanReport, DustoffError>
+where
+    F: Fn(&ArtifactItem) + Sync,
+{
     if !root.exists() {
         return Err(DustoffError::RootNotFound(root.to_path_buf()));
     }
@@ -73,17 +84,24 @@ pub fn scan(root: &Path, options: &ScanOptions) -> Result<ScanReport, DustoffErr
         }
     }
 
-    let computed: Vec<(ArtifactItem, Vec<ScanErrorEntry>)> = candidates
-        .into_par_iter()
-        .map(|(artifact_path, ecosystem)| measure_artifact(artifact_path, ecosystem))
-        .collect();
-
     let cutoff = options.older_than_days.map(|days| {
         let duration = Duration::from_secs(days.saturating_mul(SECONDS_PER_DAY));
         SystemTime::now()
             .checked_sub(duration)
             .unwrap_or(SystemTime::UNIX_EPOCH)
     });
+
+    let computed: Vec<(ArtifactItem, Vec<ScanErrorEntry>)> = candidates
+        .into_par_iter()
+        .map(|(artifact_path, ecosystem)| {
+            let (item, item_errors) = measure_artifact(artifact_path, ecosystem);
+            let passes_filter = cutoff.is_none_or(|cutoff_time| item.last_modified <= cutoff_time);
+            if passes_filter {
+                on_item(&item);
+            }
+            (item, item_errors)
+        })
+        .collect();
 
     let mut items = Vec::new();
     for (item, item_errors) in computed {

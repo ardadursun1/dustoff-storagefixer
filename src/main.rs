@@ -10,6 +10,7 @@ use dustoff_storagefixer::core::scanner;
 use dustoff_storagefixer::core::types::{DeleteMode, ScanOptions};
 
 use crate::ui::cli::Cli;
+use crate::ui::tui;
 
 fn main() {
     let cli = Cli::parse();
@@ -18,7 +19,19 @@ fn main() {
         max_depth: None,
     };
 
-    let report = match scanner::scan(&cli.path, &options) {
+    if cli.dry_run {
+        run_dry_run(&cli, &options);
+        return;
+    }
+
+    if let Err(err) = tui::run(cli.path.clone(), options, cli.delete_mode()) {
+        eprintln!("Error: {err}");
+        process::exit(1);
+    }
+}
+
+fn run_dry_run(cli: &Cli, options: &ScanOptions) {
+    let report = match scanner::scan(&cli.path, options) {
         Ok(report) => report,
         Err(err) => {
             eprintln!("Error: {err}");
@@ -58,26 +71,19 @@ fn main() {
         }
     }
 
-    if cli.dry_run {
-        let delete_report = cleaner::clean_artifacts(&report.items, DeleteMode::DryRun);
-        println!(
-            "\nDry run complete: {} artifact(s), {} would be reclaimed. No files were deleted.",
-            delete_report.deleted_items.len(),
-            format_size(delete_report.reclaimed_bytes, BINARY)
+    let delete_report = cleaner::clean_artifacts(&report.items, DeleteMode::DryRun);
+    println!(
+        "\nDry run complete: {} artifact(s), {} would be reclaimed. No files were deleted.",
+        delete_report.deleted_items.len(),
+        format_size(delete_report.reclaimed_bytes, BINARY)
+    );
+    if !delete_report.failed_items.is_empty() {
+        eprintln!(
+            "Failed validation for {} item(s):",
+            delete_report.failed_items.len()
         );
-        if !delete_report.failed_items.is_empty() {
-            eprintln!(
-                "Failed validation for {} item(s):",
-                delete_report.failed_items.len()
-            );
-            for failed in &delete_report.failed_items {
-                eprintln!("  - {}: {}", failed.path.display(), failed.reason);
-            }
+        for failed in &delete_report.failed_items {
+            eprintln!("  - {}: {}", failed.path.display(), failed.reason);
         }
-    } else {
-        let mode = cli.delete_mode();
-        println!(
-            "\nInteractive TUI mode is not enabled yet (selected mode: {mode:?}). Use --dry-run to preview deletions."
-        );
     }
 }
