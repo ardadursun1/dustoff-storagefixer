@@ -69,7 +69,7 @@ export function Sidebar({
           className="font-mono text-[10px]"
           style={{ color: "var(--text-muted)" }}
         >
-          v1.0
+          v1.0.0
         </span>
       </div>
 
