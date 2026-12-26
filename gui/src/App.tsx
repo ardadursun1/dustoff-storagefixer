@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useState } from "react";
+
+import {
+  analyzeDir,
+  deletePaths,
+  getDefaultPath,
+  pickDirectory,
+  scanArtifacts,
+  scanLargeFiles,
+} from "./api";
+import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
+import { DeleteResultBanner } from "./components/DeleteResultBanner";
+import { DiskAnalyzerView } from "./components/DiskAnalyzerView";
+import { LargeFilesView } from "./components/LargeFilesView";
+import { QuickCleanView } from "./components/QuickCleanView";
+import { Sidebar } from "./components/Sidebar";
+import { TopBar } from "./components/TopBar";
+import type {
+  ActiveTab,
+  DeleteReport,
+  DiskAnalysisReport,
+  LargeFileItem,
+  ScanReport,
+} from "./types";
+
+interface PendingDelete {
+  paths: string[];
+  totalBytes: number;
+  permanent: boolean;
+}
+
+export function App() {
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("analyzer");
+  const [currentPath, setCurrentPath] = useState<string>("");
+
+  const [analysisReport, setAnalysisReport] =
+    useState<DiskAnalysisReport | null>(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+
+  const [includeSystem, setIncludeSystem] = useState(false);
+  const [artifactReport, setArtifactReport] = useState<ScanReport | null>(null);
+  const [artifactLoading, setArtifactLoading] = useState(false);
+  const [artifactError, setArtifactError] = useState<string | null>(null);
+  const [selectedArtifacts, setSelectedArtifacts] = useState<Set<string>>(
+    new Set(),
+  );
+
+  const [minSizeMb, setMinSizeMb] = useState(100);
+  const [largeFiles, setLargeFiles] = useState<LargeFileItem[]>([]);
+  const [largeLoading, setLargeLoading] = useState(false);
+  const [largeError, setLargeError] = useState<string | null>(null);
+  const [selectedLargeFiles, setSelectedLargeFiles] = useState<Set<string>>(
+    new Set(),
+  );
+
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [lastDeleteReport, setLastDeleteReport] = useState<DeleteReport | null>(
+    null,
+  );
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    getDefaultPath()
+      .then((path) => setCurrentPath(path))
+      .catch(() => setCurrentPath("."));
+  }, []);
+
+  const runAnalysis = useCallback(async (path: string) => {
+    if (!path) return;
+    setAnalysisLoading(true);
+    setAnalysisError(null);
+    try {
+      const report = await analyzeDir(path);
+      setAnalysisReport(report);
+    } catch (err) {
+      setAnalysisError(String(err));
+    } finally {
+      setAnalysisLoading(false);
+    }
+  }, []);
+
+  const runArtifactScan = useCallback(
+    async (path: string, withSystem: boolean) => {
+      if (!path) return;
+      setArtifactLoading(true);
+      setArtifactError(null);
+      try {
+        const report = await scanArtifacts(path, withSystem, null);
+        setArtifactReport(report);
+        setSelectedArtifacts(new Set());
+      } catch (err) {
+        setArtifactError(String(err));
+      } finally {
+        setArtifactLoading(false);
+      }
+    },
+    [],
+  );
+
+  const runLargeFileScan = useCallback(async (path: string, mb: number) => {
+    if (!path) return;
+    setLargeLoading(true);
+    setLargeError(null);
+    try {
+      const items = await scanLargeFiles(path, mb);
+      setLargeFiles(items);
+      setSelectedLargeFiles(new Set());
+    } catch (err) {
+      setLargeError(String(err));
+    } finally {
+      setLargeLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentPath) return;
+    if (activeTab === "analyzer") {
+      void runAnalysis(currentPath);
+    } else if (activeTab === "quick-clean") {
+      void runArtifactScan(currentPath, includeSystem);
+    } else {
+      void runLargeFileScan(currentPath, minSizeMb);
+    }
+  }, [
+    activeTab,
+    currentPath,
+    includeSystem,
+    minSizeMb,
+    runAnalysis,
+    runArtifactScan,
+    runLargeFileScan,
+  ]);
+
+  const handlePickFolder = async () => {
+    const selected = await pickDirectory(currentPath || undefined);
+    if (selected) {
+      setCurrentPath(selected);
+    }
+  };
+
+  const handleRefresh = () => {
+    if (!currentPath) return;
+    if (activeTab === "analyzer") void runAnalysis(currentPath);
+    else if (activeTab === "quick-clean")
+      void runArtifactScan(currentPath, includeSystem);
+    else void runLargeFileScan(currentPath, minSizeMb);
+  };
+
+  const toggleInSet = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    path: string,
+  ) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const openDeleteModal = (permanent: boolean) => {
+    if (activeTab === "quick-clean") {
+      const items = (artifactReport?.items ?? []).filter((item) =>
+        selectedArtifacts.has(item.path),
+      );
+      if (items.length === 0) return;
+      setPendingDelete({
+        paths: items.map((i) => i.path),
+        totalBytes: items.reduce((sum, i) => sum + i.size_bytes, 0),
+        permanent,
+      });
+    } else if (activeTab === "large-files") {
+      const items = largeFiles.filter((item) =>
+        selectedLargeFiles.has(item.path),
+      );
+      if (items.length === 0) return;
+      setPendingDelete({
+        paths: items.map((i) => i.path),
+        totalBytes: items.reduce((sum, i) => sum + i.size_bytes, 0),
+        permanent,
+      });
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setIsDeleting(true);
+    try {
+      const report = await deletePaths(
+        pendingDelete.paths,
+        pendingDelete.permanent,
+      );
+      setLastDeleteReport(report);
+      setPendingDelete(null);
+      if (activeTab === "quick-clean") {
+        await runArtifactScan(currentPath, includeSystem);
+      } else if (activeTab === "large-files") {
+        await runLargeFileScan(currentPath, minSizeMb);
+      }
+    } catch (err) {
+      setLastDeleteReport({
+        mode: pendingDelete.permanent ? "Permanent" : "Trash",
+        deleted_items: [],
+        failed_items: [{ path: pendingDelete.paths[0] ?? "", reason: String(err) }],
+        reclaimed_bytes: 0,
+      });
+      setPendingDelete(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const isScanning = analysisLoading || artifactLoading || largeLoading;
+
+  return (
+    <div
+      className="flex h-screen w-screen overflow-hidden"
+      style={{ background: "var(--bg)", color: "var(--text)" }}
+    >
+      <Sidebar activeTab={activeTab} onSelectTab={setActiveTab} />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          currentPath={currentPath}
+          isScanning={isScanning}
+          theme={theme}
+          onPickFolder={handlePickFolder}
+          onRefresh={handleRefresh}
+          onToggleTheme={() =>
+            setTheme((prev) => (prev === "dark" ? "light" : "dark"))
+          }
+        />
+
+        {lastDeleteReport && (
+          <DeleteResultBanner
+            report={lastDeleteReport}
+            onDismiss={() => setLastDeleteReport(null)}
+          />
+        )}
+
+        <main className="min-h-0 flex-1">
+          {activeTab === "analyzer" && (
+            <DiskAnalyzerView
+              report={analysisReport}
+              loading={analysisLoading}
+              error={analysisError}
+              onNavigate={(path) => setCurrentPath(path)}
+            />
+          )}
+
+          {activeTab === "quick-clean" && (
+            <QuickCleanView
+              report={artifactReport}
+              loading={artifactLoading}
+              error={artifactError}
+              includeSystem={includeSystem}
+              selected={selectedArtifacts}
+              onToggleSystem={() => setIncludeSystem((v) => !v)}
+              onToggleItem={(path) => toggleInSet(setSelectedArtifacts, path)}
+              onToggleAll={() => {
+                const items = artifactReport?.items ?? [];
+                setSelectedArtifacts((prev) =>
+                  prev.size === items.length
+                    ? new Set()
+                    : new Set(items.map((i) => i.path)),
+                );
+              }}
+              onRequestDelete={openDeleteModal}
+            />
+          )}
+
+          {activeTab === "large-files" && (
+            <LargeFilesView
+              items={largeFiles}
+              loading={largeLoading}
+              error={largeError}
+              minSizeMb={minSizeMb}
+              selected={selectedLargeFiles}
+              onChangeThreshold={setMinSizeMb}
+              onToggleItem={(path) => toggleInSet(setSelectedLargeFiles, path)}
+              onToggleAll={() => {
+                setSelectedLargeFiles((prev) =>
+                  prev.size === largeFiles.length
+                    ? new Set()
+                    : new Set(largeFiles.map((i) => i.path)),
+                );
+              }}
+              onRequestDelete={openDeleteModal}
+            />
+          )}
+        </main>
+      </div>
+
+      {pendingDelete && (
+        <ConfirmDeleteModal
+          count={pendingDelete.paths.length}
+          totalBytes={pendingDelete.totalBytes}
+          permanent={pendingDelete.permanent}
+          isDeleting={isDeleting}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        />
+      )}
+    </div>
+  );
+}
+export default App;

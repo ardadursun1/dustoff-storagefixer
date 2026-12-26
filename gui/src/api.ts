@@ -1,0 +1,52 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+
+import type {
+  DeleteReport,
+  DiskAnalysisReport,
+  LargeFileItem,
+  ScanReport,
+} from "./types";
+
+export async function getDefaultPath(): Promise<string> {
+  return invoke<string>("get_default_path");
+}
+
+export async function analyzeDir(path: string): Promise<DiskAnalysisReport> {
+  return invoke<DiskAnalysisReport>("analyze_dir", { path });
+}
+
+export async function scanArtifacts(
+  path: string,
+  includeSystem: boolean,
+  minAgeDays: number | null,
+): Promise<ScanReport> {
+  return invoke<ScanReport>("scan_artifacts", {
+    path,
+    includeSystem,
+    minAgeDays,
+  });
+}
+
+export async function scanLargeFiles(
+  path: string,
+  minSizeMb: number,
+): Promise<LargeFileItem[]> {
+  return invoke<LargeFileItem[]>("scan_large_files", { path, minSizeMb });
+}
+
+export async function deletePaths(
+  paths: string[],
+  permanent: boolean,
+): Promise<DeleteReport> {
+  return invoke<DeleteReport>("delete_paths", { paths, permanent });
+}
+
+export async function pickDirectory(defaultPath?: string): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    defaultPath,
+  });
+  return typeof selected === "string" ? selected : null;
+}
