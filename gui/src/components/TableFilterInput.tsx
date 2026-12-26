@@ -1,5 +1,7 @@
 import { Search, X } from "lucide-react";
 
+import { useI18n } from "../i18n";
+
 interface TableFilterInputProps {
   value: string;
   onChange: (value: string) => void;
@@ -13,8 +15,11 @@ export function TableFilterInput({
   onChange,
   matchCount,
   totalCount,
-  unit = "öğe",
+  unit,
 }: TableFilterInputProps) {
+  const { t } = useI18n();
+  const displayUnit = unit ?? t("common.unitItem");
+
   return (
     <div className="flex items-center gap-2">
       <div
@@ -29,7 +34,7 @@ export function TableFilterInput({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="Filtrele..."
+          placeholder={t("common.filterPlaceholder")}
           className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
           style={{ color: "var(--text)" }}
         />
@@ -37,7 +42,7 @@ export function TableFilterInput({
           <button
             type="button"
             onClick={() => onChange("")}
-            aria-label="Filtreyi temizle"
+            aria-label={t("common.clearFilter")}
             className="cursor-pointer rounded p-0.5 hover:bg-[var(--surface-hover)]"
             style={{ color: "var(--text-muted)" }}
           >
@@ -51,7 +56,7 @@ export function TableFilterInput({
           className="tabular shrink-0 font-mono text-[11px]"
           style={{ color: "var(--text-muted)" }}
         >
-          {matchCount} / {totalCount} {unit}
+          {matchCount} / {totalCount} {displayUnit}
         </span>
       )}
     </div>

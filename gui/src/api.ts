@@ -2,13 +2,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
+  ConfigResponse,
   DeleteReport,
   DiskAnalysisReport,
   DuplicateScanReport,
+  DustoffConfig,
   LargeFileItem,
   QuickPath,
   ScanReport,
 } from "./types";
+
+export async function getConfig(): Promise<ConfigResponse> {
+  return invoke<ConfigResponse>("get_config");
+}
+
+export async function saveConfig(config: DustoffConfig): Promise<ConfigResponse> {
+  return invoke<ConfigResponse>("save_config", { config });
+}
 
 export async function getDefaultPath(): Promise<string> {
   return invoke<string>("get_default_path");

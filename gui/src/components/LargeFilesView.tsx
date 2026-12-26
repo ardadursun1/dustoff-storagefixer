@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
+import { useI18n } from "../i18n";
 import {
   formatBytes,
   formatRelativeTime,
@@ -39,6 +40,7 @@ export function LargeFilesView({
   onToggleAll,
   onRequestDelete,
 }: LargeFilesViewProps) {
+  const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
   const needle = filterQuery.trim().toLowerCase();
   const visibleItems = needle
@@ -65,7 +67,7 @@ export function LargeFilesView({
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span style={{ color: "var(--text-muted)" }}>Minimum:</span>
+            <span style={{ color: "var(--text-muted)" }}>{t("large.min")}</span>
             <div className="flex items-center gap-1">
               {THRESHOLDS.map((t) => {
                 const active = minSizeMb === t.value;
@@ -94,7 +96,7 @@ export function LargeFilesView({
               onChange={setFilterQuery}
               matchCount={visibleItems.length}
               totalCount={items.length}
-              unit="dosya"
+              unit={t("common.unitFile")}
             />
           )}
         </div>
@@ -104,11 +106,11 @@ export function LargeFilesView({
           style={{ color: "var(--text-muted)" }}
         >
           <span>
-            Bulunan:{" "}
+            {t("large.found")}{" "}
             <strong style={{ color: "var(--text)" }}>{items.length}</strong>
           </span>
           <span>
-            Toplam:{" "}
+            {t("large.total")}{" "}
             <strong style={{ color: "var(--text)" }}>
               {formatBytes(totalSize)}
             </strong>
@@ -136,7 +138,7 @@ export function LargeFilesView({
             style={{ color: "var(--text-muted)" }}
           >
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Büyük dosyalar aranıyor...</span>
+            <span>{t("large.loading")}</span>
           </div>
         )}
 
@@ -145,7 +147,7 @@ export function LargeFilesView({
             className="flex h-64 items-center justify-center text-xs"
             style={{ color: "var(--text-muted)" }}
           >
-            Seçilen eşiğin üzerinde dosya bulunamadı.
+            {t("large.empty")}
           </div>
         )}
 
@@ -165,15 +167,15 @@ export function LargeFilesView({
                     type="checkbox"
                     checked={allSelected}
                     onChange={() => onToggleAll(visiblePaths)}
-                    aria-label="Tümünü seç"
+                    aria-label={t("common.selectAll")}
                     className="h-3.5 w-3.5 cursor-pointer"
                     style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="w-20 px-2 py-2 font-medium">Uzantı</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">Boyut</th>
-                <th className="w-28 px-2 py-2 text-right font-medium">Tarih</th>
-                <th className="px-4 py-2 font-medium">Dosya Yolu</th>
+                <th className="w-20 px-2 py-2 font-medium">{t("large.colExt")}</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">{t("large.colSize")}</th>
+                <th className="w-28 px-2 py-2 text-right font-medium">{t("large.colDate")}</th>
+                <th className="px-4 py-2 font-medium">{t("large.colPath")}</th>
               </tr>
             </thead>
             <tbody>
@@ -221,7 +223,7 @@ export function LargeFilesView({
                       className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      {formatRelativeTime(item.last_modified)}
+                      {formatRelativeTime(item.last_modified, locale)}
                     </td>
                     <td
                       className="truncate px-4 py-1.5 font-mono text-[11px]"

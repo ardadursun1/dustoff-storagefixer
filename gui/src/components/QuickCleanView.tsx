@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Loader2, ShieldAlert, Trash2 } from "lucide-react";
 
+import { useI18n } from "../i18n";
 import {
   ecosystemLabel,
   formatBytes,
@@ -32,6 +33,7 @@ export function QuickCleanView({
   onToggleAll,
   onRequestDelete,
 }: QuickCleanViewProps) {
+  const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
   const items = report?.items ?? [];
   const needle = filterQuery.trim().toLowerCase();
@@ -67,7 +69,7 @@ export function QuickCleanView({
               style={{ accentColor: "var(--accent)" }}
             />
             <span style={{ color: "var(--text)" }}>
-              Sistem Önbelleklerini Dahil Et
+              {t("clean.includeSystem")}
             </span>
             <code
               className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
@@ -87,7 +89,7 @@ export function QuickCleanView({
               onChange={setFilterQuery}
               matchCount={visibleItems.length}
               totalCount={items.length}
-              unit="öğe"
+              unit={t("common.unitItem")}
             />
           )}
         </div>
@@ -98,13 +100,13 @@ export function QuickCleanView({
             style={{ color: "var(--text-muted)" }}
           >
             <span>
-              Bulunan:{" "}
+              {t("clean.found")}{" "}
               <strong style={{ color: "var(--text)" }}>
                 {report.items.length}
               </strong>
             </span>
             <span>
-              Toplam:{" "}
+              {t("clean.total")}{" "}
               <strong style={{ color: "var(--text)" }}>
                 {formatBytes(report.total_size_bytes)}
               </strong>
@@ -133,7 +135,7 @@ export function QuickCleanView({
             style={{ color: "var(--text-muted)" }}
           >
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Geliştirici artıkları taranıyor...</span>
+            <span>{t("clean.loading")}</span>
           </div>
         )}
 
@@ -142,7 +144,7 @@ export function QuickCleanView({
             className="flex h-64 items-center justify-center text-xs"
             style={{ color: "var(--text-muted)" }}
           >
-            Temizlenebilir geliştirici artığı bulunamadı.
+            {t("clean.empty")}
           </div>
         )}
 
@@ -162,15 +164,15 @@ export function QuickCleanView({
                     type="checkbox"
                     checked={allSelected}
                     onChange={() => onToggleAll(visiblePaths)}
-                    aria-label="Tümünü seç"
+                    aria-label={t("common.selectAll")}
                     className="h-3.5 w-3.5 cursor-pointer"
                     style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="w-24 px-2 py-2 font-medium">Ekosistem</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">Boyut</th>
-                <th className="w-28 px-2 py-2 text-right font-medium">Son Değiş.</th>
-                <th className="px-4 py-2 font-medium">Yol</th>
+                <th className="w-24 px-2 py-2 font-medium">{t("clean.colEcosystem")}</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">{t("clean.colSize")}</th>
+                <th className="w-28 px-2 py-2 text-right font-medium">{t("clean.colModified")}</th>
+                <th className="px-4 py-2 font-medium">{t("clean.colPath")}</th>
               </tr>
             </thead>
             <tbody>
@@ -221,7 +223,7 @@ export function QuickCleanView({
                       className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      {formatRelativeTime(item.last_modified)}
+                      {formatRelativeTime(item.last_modified, locale)}
                     </td>
                     <td
                       className="truncate px-4 py-1.5 font-mono text-[11px]"
@@ -258,6 +260,7 @@ export function ActionFooter({
   selectedSize,
   onRequestDelete,
 }: ActionFooterProps) {
+  const { t } = useI18n();
   const disabled = selectedCount === 0;
   return (
     <div
@@ -272,12 +275,12 @@ export function ActionFooter({
         style={{ color: "var(--text-muted)" }}
       >
         {disabled ? (
-          <span className="font-sans">Silmek için listeden öğe seçin</span>
+          <span className="font-sans">{t("footer.selectPrompt")}</span>
         ) : (
           <span>
-            Seçili:{" "}
+            {t("footer.selected")}{" "}
             <strong style={{ color: "var(--text)" }}>{selectedCount}</strong>{" "}
-            — Açılacak alan:{" "}
+            — {t("footer.reclaim")}{" "}
             <strong style={{ color: "var(--text)" }}>
               {formatBytes(selectedSize)}
             </strong>
@@ -298,7 +301,7 @@ export function ActionFooter({
           }}
         >
           <ShieldAlert className="h-3.5 w-3.5" />
-          <span>Kalıcı Sil</span>
+          <span>{t("common.permanentDelete")}</span>
         </button>
 
         <button
@@ -312,7 +315,7 @@ export function ActionFooter({
           }}
         >
           <Trash2 className="h-3.5 w-3.5" />
-          <span>Çöp Kutusu'na Gönder</span>
+          <span>{t("common.sendToTrash")}</span>
         </button>
       </div>
     </div>

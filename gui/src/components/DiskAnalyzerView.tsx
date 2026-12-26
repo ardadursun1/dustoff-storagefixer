@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { useI18n } from "../i18n";
 import {
   formatBytes,
   formatRelativeTime,
@@ -52,6 +53,7 @@ export function DiskAnalyzerView({
   onQuickTrash,
   onRequestDelete,
 }: DiskAnalyzerViewProps) {
+  const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
   const segments = report ? splitPathSegments(report.root) : [];
   const entries = report?.entries ?? [];
@@ -118,7 +120,7 @@ export function DiskAnalyzerView({
               onChange={setFilterQuery}
               matchCount={visibleEntries.length}
               totalCount={entries.length}
-              unit="öğe"
+              unit={t("common.unitItem")}
             />
           )}
 
@@ -128,29 +130,29 @@ export function DiskAnalyzerView({
               style={{ color: "var(--text-muted)" }}
             >
               <span>
-                Toplam:{" "}
+                {t("analyzer.total")}{" "}
                 <strong style={{ color: "var(--text)" }}>
                   {formatBytes(report.total_size_bytes)}
                 </strong>
               </span>
               <span>
-                Öğe:{" "}
+                {t("analyzer.items")}{" "}
                 <strong style={{ color: "var(--text)" }}>{entries.length}</strong>
               </span>
               <span>
-                Dosya:{" "}
+                {t("analyzer.files")}{" "}
                 <strong style={{ color: "var(--text)" }}>
-                  {report.total_file_count.toLocaleString("tr-TR")}
+                  {report.total_file_count.toLocaleString(locale === "en" ? "en-US" : "tr-TR")}
                 </strong>
               </span>
               {report.error_count > 0 && (
                 <span
                   className="flex items-center gap-1"
                   style={{ color: "var(--text-muted)" }}
-                  title="İzin veya okuma hatası nedeniyle atlanan öğe sayısı"
+                  title={t("analyzer.errorsTooltip")}
                 >
                   <AlertTriangle className="h-3 w-3" />
-                  {report.error_count} erişim hatası
+                  {t("analyzer.errors", { count: report.error_count })}
                 </span>
               )}
             </div>
@@ -182,7 +184,7 @@ export function DiskAnalyzerView({
             ))}
             {otherBytes > 0 && (
               <div
-                title={`Diğer — ${formatBytes(otherBytes)}`}
+                title={`${t("common.other")} — ${formatBytes(otherBytes)}`}
                 className="h-full"
                 style={{
                   width: `${(otherBytes / report.total_size_bytes) * 100}%`,
@@ -222,7 +224,7 @@ export function DiskAnalyzerView({
                   className="h-2 w-2 shrink-0 rounded-[2px]"
                   style={{ background: SEGMENT_COLORS[5] }}
                 />
-                <span style={{ color: "var(--text-muted)" }}>Diğer</span>
+                <span style={{ color: "var(--text-muted)" }}>{t("common.other")}</span>
                 <span
                   className="tabular font-mono text-[10px]"
                   style={{ color: "var(--text-muted)" }}
@@ -256,7 +258,7 @@ export function DiskAnalyzerView({
             style={{ color: "var(--text-muted)" }}
           >
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Dizin analiz ediliyor...</span>
+            <span>{t("analyzer.loading")}</span>
           </div>
         )}
 
@@ -265,7 +267,7 @@ export function DiskAnalyzerView({
             className="flex h-64 items-center justify-center text-xs"
             style={{ color: "var(--text-muted)" }}
           >
-            Bu klasörde gösterilecek öğe bulunamadı.
+            {t("analyzer.empty")}
           </div>
         )}
 
@@ -285,17 +287,17 @@ export function DiskAnalyzerView({
                     type="checkbox"
                     checked={allSelected}
                     onChange={() => onToggleAll(visiblePaths)}
-                    aria-label="Tümünü seç"
+                    aria-label={t("common.selectAll")}
                     className="h-3.5 w-3.5 cursor-pointer"
                     style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="px-2 py-2 font-medium">Ad</th>
-                <th className="w-40 px-3 py-2 font-medium">Dağılım</th>
+                <th className="px-2 py-2 font-medium">{t("analyzer.colName")}</th>
+                <th className="w-40 px-3 py-2 font-medium">{t("analyzer.colDistribution")}</th>
                 <th className="w-16 px-2 py-2 text-right font-medium">%</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">Boyut</th>
-                <th className="w-20 px-2 py-2 text-right font-medium">Dosya</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">Tarih</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">{t("analyzer.colSize")}</th>
+                <th className="w-20 px-2 py-2 text-right font-medium">{t("analyzer.colFiles")}</th>
+                <th className="w-24 px-2 py-2 text-right font-medium">{t("analyzer.colDate")}</th>
                 <th className="w-16 px-3 py-2 text-right font-medium" aria-label="İşlemler" />
               </tr>
             </thead>
@@ -391,13 +393,13 @@ export function DiskAnalyzerView({
                       className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      {entry.file_count.toLocaleString("tr-TR")}
+                      {entry.file_count.toLocaleString(locale === "en" ? "en-US" : "tr-TR")}
                     </td>
                     <td
                       className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      {formatRelativeTime(entry.last_modified)}
+                      {formatRelativeTime(entry.last_modified, locale)}
                     </td>
                     <td
                       className="px-3 py-1.5 text-right"
@@ -407,8 +409,8 @@ export function DiskAnalyzerView({
                         <button
                           type="button"
                           onClick={() => onRevealInExplorer(entry.path)}
-                          title="Gezginde Göster"
-                          aria-label="Gezginde Göster"
+                          title={t("common.revealInExplorer")}
+                          aria-label={t("common.revealInExplorer")}
                           className="cursor-pointer rounded p-1 transition-colors hover:bg-[var(--bg)]"
                           style={{ color: "var(--text-muted)" }}
                         >
@@ -417,8 +419,8 @@ export function DiskAnalyzerView({
                         <button
                           type="button"
                           onClick={() => onQuickTrash(entry.path, entry.size_bytes)}
-                          title="Çöp Kutusu'na Gönder"
-                          aria-label="Çöp Kutusu'na Gönder"
+                          title={t("common.sendToTrash")}
+                          aria-label={t("common.sendToTrash")}
                           className="cursor-pointer rounded p-1 transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger)]"
                           style={{ color: "var(--text-muted)" }}
                         >

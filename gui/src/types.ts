@@ -94,7 +94,30 @@ export interface DuplicateScanReport {
   errors: ScanErrorEntry[];
 }
 
-export type ActiveTab = "analyzer" | "quick-clean" | "large-files" | "duplicates";
+export type ActiveTab =
+  | "analyzer"
+  | "quick-clean"
+  | "large-files"
+  | "duplicates"
+  | "settings";
+
+export interface CustomRule {
+  name: string;
+  target_dirs: string[];
+  project_markers: string[];
+}
+
+export interface DustoffConfig {
+  default_path: string | null;
+  ignore_paths: string[];
+  min_age_days: number | null;
+  custom_rules: CustomRule[];
+}
+
+export interface ConfigResponse {
+  config: DustoffConfig;
+  path: string;
+}
 
 export interface QuickPath {
   label: string;
@@ -113,9 +136,20 @@ export function formatBytes(bytes: number): string {
   return `${idx === 0 ? value : value.toFixed(2)} ${units[idx]}`;
 }
 
-export function formatRelativeTime(value: SystemTimeValue): string {
+export function formatRelativeTime(
+  value: SystemTimeValue,
+  locale: "tr" | "en" = "tr",
+): string {
   const nowSecs = Math.floor(Date.now() / 1000);
   const elapsed = Math.max(0, nowSecs - value.secs_since_epoch);
+  if (locale === "en") {
+    if (elapsed < 60) return "just now";
+    if (elapsed < 3600) return `${Math.floor(elapsed / 60)}m ago`;
+    if (elapsed < 86400) return `${Math.floor(elapsed / 3600)}h ago`;
+    if (elapsed < 86400 * 30) return `${Math.floor(elapsed / 86400)}d ago`;
+    if (elapsed < 86400 * 365) return `${Math.floor(elapsed / (86400 * 30))}mo ago`;
+    return `${Math.floor(elapsed / (86400 * 365))}y ago`;
+  }
   if (elapsed < 60) return "az önce";
   if (elapsed < 3600) return `${Math.floor(elapsed / 60)} dk önce`;
   if (elapsed < 86400) return `${Math.floor(elapsed / 3600)} sa önce`;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   analyzeDir,
@@ -19,8 +19,16 @@ import { DiskAnalyzerView } from "./components/DiskAnalyzerView";
 import { DuplicatesView } from "./components/DuplicatesView";
 import { LargeFilesView } from "./components/LargeFilesView";
 import { QuickCleanView } from "./components/QuickCleanView";
+import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
+import {
+  createTranslator,
+  getStoredLocale,
+  I18nContext,
+  setStoredLocale,
+  type Locale,
+} from "./i18n";
 import type {
   ActiveTab,
   DeleteReport,
@@ -40,7 +48,23 @@ interface PendingDelete {
 
 export function App() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [locale, setLocaleState] = useState<Locale>(() => getStoredLocale());
   const [activeTab, setActiveTab] = useState<ActiveTab>("analyzer");
+
+  const setLocale = useCallback((next: Locale) => {
+    setLocaleState(next);
+    setStoredLocale(next);
+    document.documentElement.lang = next;
+  }, []);
+
+  const i18nValue = useMemo(
+    () => ({
+      locale,
+      setLocale,
+      t: createTranslator(locale),
+    }),
+    [locale, setLocale],
+  );
   const [currentPath, setCurrentPath] = useState<string>("");
   const [quickPaths, setQuickPaths] = useState<QuickPath[]>([]);
 
@@ -188,7 +212,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!currentPath) return;
+    if (!currentPath || activeTab === "settings") return;
     if (activeTab === "analyzer") {
       void runAnalysis(currentPath);
     } else if (activeTab === "quick-clean") {
@@ -218,7 +242,7 @@ export function App() {
   };
 
   const handleRefresh = () => {
-    if (!currentPath) return;
+    if (!currentPath || activeTab === "settings") return;
     if (activeTab === "analyzer") void runAnalysis(currentPath);
     else if (activeTab === "quick-clean")
       void runArtifactScan(currentPath, includeSystem);
@@ -370,17 +394,21 @@ export function App() {
     analysisLoading || artifactLoading || largeLoading || dupLoading;
 
   return (
-    <div
-      className="flex h-screen w-screen overflow-hidden"
-      style={{ background: "var(--bg)", color: "var(--text)" }}
-    >
-      <Sidebar
-        activeTab={activeTab}
-        currentPath={currentPath}
-        quickPaths={quickPaths}
-        onSelectTab={setActiveTab}
-        onSelectPath={(path) => setCurrentPath(path)}
-      />
+    <I18nContext.Provider value={i18nValue}>
+      <div
+        className="flex h-screen w-screen overflow-hidden"
+        style={{ background: "var(--bg)", color: "var(--text)" }}
+      >
+        <Sidebar
+          activeTab={activeTab}
+          currentPath={currentPath}
+          quickPaths={quickPaths}
+          onSelectTab={setActiveTab}
+          onSelectPath={(path) => {
+            setCurrentPath(path);
+            if (activeTab === "settings") setActiveTab("analyzer");
+          }}
+        />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
@@ -475,6 +503,10 @@ export function App() {
               onRequestDelete={openDeleteModal}
             />
           )}
+
+          {activeTab === "settings" && (
+            <SettingsView theme={theme} onChangeTheme={setTheme} />
+          )}
         </main>
       </div>
 
@@ -488,7 +520,8 @@ export function App() {
           onConfirm={() => void confirmDelete()}
         />
       )}
-    </div>
+      </div>
+    </I18nContext.Provider>
   );
 }
 export default App;

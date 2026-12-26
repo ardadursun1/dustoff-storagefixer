@@ -1,5 +1,7 @@
 import { FolderOpen, Loader2, Moon, RefreshCw, Sun, X } from "lucide-react";
 
+import { useI18n } from "../i18n";
+
 interface TopBarProps {
   currentPath: string;
   isScanning: boolean;
@@ -19,6 +21,8 @@ export function TopBar({
   onCancel,
   onToggleTheme,
 }: TopBarProps) {
+  const { t } = useI18n();
+
   return (
     <header
       className="relative flex h-11 shrink-0 items-center gap-2 border-b px-3"
@@ -52,7 +56,7 @@ export function TopBar({
           }}
         >
           <FolderOpen className="h-3.5 w-3.5" style={{ color: "var(--text-muted)" }} />
-          <span>Klasör Seç</span>
+          <span>{t("topbar.pickFolder")}</span>
         </button>
 
         {isScanning && (
@@ -67,7 +71,7 @@ export function TopBar({
             }}
           >
             <X className="h-3.5 w-3.5" />
-            <span>İptal</span>
+            <span>{t("topbar.cancel")}</span>
           </button>
         )}
 
@@ -84,12 +88,12 @@ export function TopBar({
           {isScanning ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Taranıyor...</span>
+              <span>{t("topbar.scanning")}</span>
             </>
           ) : (
             <>
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Tara</span>
+              <span>{t("topbar.scan")}</span>
             </>
           )}
         </button>
@@ -97,7 +101,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onToggleTheme}
-          aria-label="Temayı değiştir"
+          aria-label={t("topbar.toggleTheme")}
           className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border transition-colors"
           style={{
             background: "var(--bg)",

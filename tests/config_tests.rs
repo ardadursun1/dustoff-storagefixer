@@ -7,7 +7,7 @@ use tempfile::TempDir;
 use dustoff_storagefixer::core::cleaner::clean_artifacts_with_rules;
 use dustoff_storagefixer::core::config::{
     load_config_from_file, load_config_with_search_dirs, resolve_older_than, resolve_scan_root,
-    CustomRule, DustoffConfig,
+    save_config, CustomRule, DustoffConfig,
 };
 use dustoff_storagefixer::core::scanner::scan;
 use dustoff_storagefixer::core::types::{DeleteMode, DustoffError, Ecosystem, ScanOptions};
@@ -164,4 +164,28 @@ fn custom_rules_detect_and_clean_only_with_marker() {
     assert!(!vendor.exists());
     assert!(marker.exists());
     assert!(invalid_proj.join("vendor/file.txt").exists());
+}
+
+#[test]
+fn save_and_load_config_round_trip() {
+    let tmp = TempDir::new().expect("tempdir");
+    let nested_path = tmp.path().join("nested/dir/dustoff.toml");
+
+    let original = DustoffConfig {
+        default_path: Some(PathBuf::from("C:/dev")),
+        ignore_paths: vec![PathBuf::from("C:/dev/archive")],
+        min_age_days: Some(21),
+        custom_rules: vec![CustomRule {
+            name: "Go".to_string(),
+            target_dirs: vec!["vendor".to_string()],
+            project_markers: vec!["go.mod".to_string()],
+        }],
+    };
+
+    let saved_path = save_config(&original, Some(&nested_path)).expect("save succeeds");
+    assert_eq!(saved_path, nested_path);
+    assert!(nested_path.is_file());
+
+    let loaded = load_config_from_file(&nested_path).expect("load succeeds");
+    assert_eq!(loaded, original);
 }

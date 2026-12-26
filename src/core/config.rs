@@ -98,6 +98,52 @@ pub fn load_config(explicit_path: Option<&Path>) -> Result<DustoffConfig, Dustof
     load_config_with_search_dirs(explicit_path, &cwd, user_config_dir.as_deref())
 }
 
+pub fn default_config_path() -> PathBuf {
+    dirs::config_dir()
+        .map(|dir| dir.join("dustoff.toml"))
+        .unwrap_or_else(|| PathBuf::from(".dustoff.toml"))
+}
+
+pub fn save_config(
+    config: &DustoffConfig,
+    explicit_path: Option<&Path>,
+) -> Result<PathBuf, DustoffError> {
+    let target = explicit_path
+        .map(expand_tilde)
+        .unwrap_or_else(default_config_path);
+
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|source| DustoffError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+    }
+
+    let serialized =
+        toml::to_string_pretty(config).map_err(|err| DustoffError::ConfigSerialize {
+            path: target.clone(),
+            message: err.to_string(),
+        })?;
+
+    let tmp_path = target.with_extension("toml.tmp");
+    fs::write(&tmp_path, serialized).map_err(|source| DustoffError::Io {
+        path: tmp_path.clone(),
+        source,
+    })?;
+
+    if let Err(source) = fs::rename(&tmp_path, &target) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(DustoffError::Io {
+            path: target,
+            source,
+        });
+    }
+
+    Ok(target)
+}
+
 pub fn resolve_scan_root(cli_path: Option<&Path>, config: &DustoffConfig) -> PathBuf {
     if let Some(path) = cli_path {
         return path.to_path_buf();

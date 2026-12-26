@@ -173,6 +173,9 @@ pub enum DustoffError {
     #[error("Failed to parse config file {path}: {message}")]
     ConfigParse { path: PathBuf, message: String },
 
+    #[error("Failed to serialize config file {path}: {message}")]
+    ConfigSerialize { path: PathBuf, message: String },
+
     #[error("I/O error at {path}: {source}")]
     Io {
         path: PathBuf,

@@ -6,6 +6,8 @@ pub fn run() {
         .manage(commands::ScanState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            commands::get_config,
+            commands::save_config,
             commands::get_default_path,
             commands::get_quick_paths,
             commands::reveal_in_explorer,

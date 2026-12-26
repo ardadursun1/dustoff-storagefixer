@@ -10,7 +10,7 @@ use tauri::State;
 
 use dustoff_storagefixer::core::analyzer;
 use dustoff_storagefixer::core::cleaner;
-use dustoff_storagefixer::core::config;
+use dustoff_storagefixer::core::config::{self, DustoffConfig};
 use dustoff_storagefixer::core::duplicates::{self, DuplicateOptions};
 use dustoff_storagefixer::core::large_files::{self, LargeFileOptions, BYTES_PER_MIB};
 use dustoff_storagefixer::core::rules;
@@ -146,6 +146,59 @@ fn is_protected_system_path(path: &Path) -> bool {
         }
     }
     false
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfigResponse {
+    pub config: DustoffConfig,
+    pub path: String,
+}
+
+#[tauri::command]
+pub async fn get_config() -> Result<ConfigResponse, String> {
+    tokio::task::spawn_blocking(|| {
+        let cfg = config::load_config(None).map_err(|err| err.to_string())?;
+        let path = config::default_config_path().to_string_lossy().into_owned();
+        Ok(ConfigResponse { config: cfg, path })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_config(mut config: DustoffConfig) -> Result<ConfigResponse, String> {
+    tokio::task::spawn_blocking(move || {
+        config.default_path = config
+            .default_path
+            .and_then(|p| {
+                let trimmed = p.to_string_lossy().trim().to_string();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(PathBuf::from(trimmed))
+                }
+            });
+        config.ignore_paths = config
+            .ignore_paths
+            .into_iter()
+            .filter_map(|p| {
+                let trimmed = p.to_string_lossy().trim().to_string();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(PathBuf::from(trimmed))
+                }
+            })
+            .collect();
+
+        let saved_path = config::save_config(&config, None).map_err(|err| err.to_string())?;
+        Ok(ConfigResponse {
+            config,
+            path: saved_path.to_string_lossy().into_owned(),
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
 
+import { useI18n } from "../i18n";
 import { formatBytes } from "../types";
 
 interface ConfirmDeleteModalProps {
@@ -19,6 +20,9 @@ export function ConfirmDeleteModal({
   onCancel,
   onConfirm,
 }: ConfirmDeleteModalProps) {
+  const { t } = useI18n();
+  const size = formatBytes(totalBytes);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -40,20 +44,14 @@ export function ConfirmDeleteModal({
             <Trash2 className="h-5 w-5" style={{ color: "var(--accent)" }} />
           )}
           <h2 className="text-sm font-semibold" style={{ color: "var(--text)" }}>
-            {permanent ? "Kalıcı Silmeyi Onayla" : "Çöp Kutusuna Taşımayı Onayla"}
+            {permanent ? t("modal.titlePermanent") : t("modal.titleTrash")}
           </h2>
         </div>
 
         <p className="mb-4 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          Seçili{" "}
-          <strong style={{ color: "var(--text)" }}>{count} öğe</strong> (
-          <strong className="tabular" style={{ color: "var(--text)" }}>
-            {formatBytes(totalBytes)}
-          </strong>
-          ){" "}
           {permanent
-            ? "diskten kalıcı olarak silinecektir. Bu işlem geri alınamaz!"
-            : "işletim sisteminin Çöp Kutusu'na taşınacaktır."}
+            ? t("modal.descPermanent", { count, size })
+            : t("modal.descTrash", { count, size })}
         </p>
 
         <div className="flex items-center justify-end gap-2">
@@ -68,7 +66,7 @@ export function ConfirmDeleteModal({
               color: "var(--text)",
             }}
           >
-            İptal
+            {t("common.cancel")}
           </button>
 
           <button
@@ -82,7 +80,9 @@ export function ConfirmDeleteModal({
             }}
           >
             {isDeleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{permanent ? "Kalıcı Olarak Sil" : "Çöp Kutusuna Taşı"}</span>
+            <span>
+              {permanent ? t("modal.confirmPermanent") : t("modal.confirmTrash")}
+            </span>
           </button>
         </div>
       </div>

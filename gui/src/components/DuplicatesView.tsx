@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, FolderSearch, Loader2, Sparkles } from "lucide-react";
 
+import { useI18n } from "../i18n";
 import {
   formatBytes,
   formatRelativeTime,
@@ -41,6 +42,7 @@ export function DuplicatesView({
   onRevealInExplorer,
   onRequestDelete,
 }: DuplicatesViewProps) {
+  const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
   const groups = report?.groups ?? [];
   const needle = filterQuery.trim().toLowerCase();
@@ -83,7 +85,7 @@ export function DuplicatesView({
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span style={{ color: "var(--text-muted)" }}>Minimum:</span>
+            <span style={{ color: "var(--text-muted)" }}>{t("dup.min")}</span>
             <div className="flex items-center gap-1">
               {THRESHOLDS.map((t) => {
                 const active = minSizeMb === t.value;
@@ -113,7 +115,7 @@ export function DuplicatesView({
                 onChange={setFilterQuery}
                 matchCount={visibleGroups.length}
                 totalCount={groups.length}
-                unit="grup"
+                unit={t("common.unitGroup")}
               />
 
               <button
@@ -125,10 +127,10 @@ export function DuplicatesView({
                   borderColor: "var(--border)",
                   color: "var(--text)",
                 }}
-                title="Her gruptaki en eski dosyayı koruyup diğer kopyaları seçer"
+                title={t("dup.autoSelectTitle")}
               >
                 <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-                <span>Kopyaları Otomatik Seç</span>
+                <span>{t("dup.autoSelect")}</span>
               </button>
             </>
           )}
@@ -140,17 +142,17 @@ export function DuplicatesView({
             style={{ color: "var(--text-muted)" }}
           >
             <span>
-              Grup:{" "}
+              {t("dup.groups")}{" "}
               <strong style={{ color: "var(--text)" }}>{groups.length}</strong>
             </span>
             <span>
-              Kopya:{" "}
+              {t("dup.copies")}{" "}
               <strong style={{ color: "var(--text)" }}>
                 {report.total_duplicate_files}
               </strong>
             </span>
             <span>
-              Kazanılabilir:{" "}
+              {t("dup.reclaimable")}{" "}
               <strong style={{ color: "var(--text)" }}>
                 {formatBytes(report.total_wasted_bytes)}
               </strong>
@@ -179,7 +181,7 @@ export function DuplicatesView({
             style={{ color: "var(--text-muted)" }}
           >
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Yinelenen dosyalar aranıyor (boyut + BLAKE3)...</span>
+            <span>{t("dup.loading")}</span>
           </div>
         )}
 
@@ -188,9 +190,7 @@ export function DuplicatesView({
             className="flex h-64 items-center justify-center text-xs"
             style={{ color: "var(--text-muted)" }}
           >
-            {groups.length === 0
-              ? "Yinelenen dosya bulunamadı."
-              : "Arama filtresiyle eşleşen grup yok."}
+            {groups.length === 0 ? t("dup.empty") : t("dup.emptyFiltered")}
           </div>
         )}
 
@@ -224,10 +224,10 @@ export function DuplicatesView({
                         {formatBytes(group.file_size)}
                       </span>
                       <span style={{ color: "var(--text-muted)" }}>
-                        {group.files.length} kopya
+                        {t("dup.copyCount", { count: group.files.length })}
                       </span>
                       <span style={{ color: "var(--text-muted)" }}>
-                        Kazanım:{" "}
+                        {t("dup.wasted")}{" "}
                         <strong style={{ color: "var(--text)" }}>
                           {formatBytes(group.wasted_bytes)}
                         </strong>
@@ -241,7 +241,7 @@ export function DuplicatesView({
                           style={{ color: "var(--danger)" }}
                         >
                           <AlertTriangle className="h-3.5 w-3.5" />
-                          Dikkat: Tüm kopyalar seçili
+                          {t("dup.allSelectedWarning")}
                         </span>
                       )}
                       <span
@@ -294,7 +294,7 @@ export function DuplicatesView({
                                 color: "var(--text-muted)",
                               }}
                             >
-                              Orijinal
+                              {t("dup.original")}
                             </span>
                           )}
 
@@ -302,7 +302,7 @@ export function DuplicatesView({
                             className="tabular w-24 shrink-0 text-right font-mono text-[11px]"
                             style={{ color: "var(--text-muted)" }}
                           >
-                            {formatRelativeTime(file.last_modified)}
+                            {formatRelativeTime(file.last_modified, locale)}
                           </span>
 
                           <button
@@ -311,8 +311,8 @@ export function DuplicatesView({
                               e.stopPropagation();
                               onRevealInExplorer(file.path);
                             }}
-                            title="Gezginde Göster"
-                            aria-label="Gezginde Göster"
+                            title={t("common.revealInExplorer")}
+                            aria-label={t("common.revealInExplorer")}
                             className="shrink-0 cursor-pointer rounded p-1 opacity-0 transition-opacity hover:bg-[var(--bg)] group-hover:opacity-100"
                             style={{ color: "var(--text-muted)" }}
                           >
