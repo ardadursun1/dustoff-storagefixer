@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -6,11 +7,28 @@ use jwalk::WalkDir;
 use rayon::prelude::*;
 
 use crate::core::rules;
+use crate::core::system_caches;
 use crate::core::types::{
     ArtifactItem, DustoffError, Ecosystem, ScanErrorEntry, ScanOptions, ScanReport,
 };
 
 const SECONDS_PER_DAY: u64 = 86_400;
+
+pub(crate) fn is_ignored(path: &Path, ignore_paths: &[PathBuf]) -> bool {
+    if ignore_paths.is_empty() {
+        return false;
+    }
+    let canonical_path = fs::canonicalize(path).ok();
+    ignore_paths.iter().any(|ignored| {
+        if path.starts_with(ignored) {
+            return true;
+        }
+        match (&canonical_path, fs::canonicalize(ignored).ok()) {
+            (Some(canon_p), Some(canon_i)) => canon_p.starts_with(canon_i),
+            _ => false,
+        }
+    })
+}
 
 pub fn scan(root: &Path, options: &ScanOptions) -> Result<ScanReport, DustoffError> {
     scan_with_progress(root, options, |_| {})
@@ -31,19 +49,28 @@ where
         return Err(DustoffError::RootNotDirectory(root.to_path_buf()));
     }
 
+    let ignore_paths = options.ignore_paths.clone();
+    let custom_rules = options.custom_rules.clone();
+
     let mut walker = WalkDir::new(root)
         .follow_links(false)
         .skip_hidden(false)
-        .process_read_dir(|_depth, _path, _state, children| {
+        .process_read_dir(move |_depth, _path, _state, children| {
             for entry in children.iter_mut().flatten() {
                 if entry.file_type.is_dir() && !entry.file_type.is_symlink() {
-                    let is_matched_artifact = entry
-                        .file_name
-                        .to_str()
-                        .is_some_and(rules::is_candidate_dir_name)
-                        && rules::match_artifact(&entry.path()).is_some();
+                    let entry_path = entry.path();
+                    if entry.file_name == ".git" || is_ignored(&entry_path, &ignore_paths) {
+                        entry.read_children_path = None;
+                        continue;
+                    }
 
-                    if entry.file_name == ".git" || is_matched_artifact {
+                    let is_matched_artifact =
+                        entry.file_name.to_str().is_some_and(|name| {
+                            rules::is_candidate_dir_name_with_custom(name, &custom_rules)
+                        }) && rules::match_artifact_with_custom(&entry_path, &custom_rules)
+                            .is_some();
+
+                    if is_matched_artifact {
                         entry.read_children_path = None;
                     }
                 }
@@ -79,7 +106,10 @@ where
         }
 
         let path = entry.path();
-        if let Some(ecosystem) = rules::match_artifact(&path) {
+        if is_ignored(&path, &options.ignore_paths) {
+            continue;
+        }
+        if let Some(ecosystem) = rules::match_artifact_with_custom(&path, &options.custom_rules) {
             candidates.push((path, ecosystem));
         }
     }
@@ -104,6 +134,7 @@ where
         .collect();
 
     let mut items = Vec::new();
+    let mut seen_paths = HashSet::new();
     for (item, item_errors) in computed {
         errors.extend(item_errors);
         if let Some(cutoff_time) = cutoff {
@@ -111,7 +142,23 @@ where
                 continue;
             }
         }
-        items.push(item);
+        if seen_paths.insert(item.path.clone()) {
+            items.push(item);
+        }
+    }
+
+    if options.include_system_caches {
+        let (cache_items, cache_errors) = system_caches::scan_system_caches(
+            options.older_than_days,
+            &options.ignore_paths,
+            &on_item,
+        );
+        errors.extend(cache_errors);
+        for item in cache_items {
+            if seen_paths.insert(item.path.clone()) {
+                items.push(item);
+            }
+        }
     }
 
     items.sort_by(|a, b| {
@@ -129,7 +176,7 @@ where
     })
 }
 
-fn measure_artifact(
+pub(crate) fn measure_artifact(
     artifact_path: PathBuf,
     ecosystem: Ecosystem,
 ) -> (ArtifactItem, Vec<ScanErrorEntry>) {

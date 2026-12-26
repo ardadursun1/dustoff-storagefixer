@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use tempfile::TempDir;
 
 use dustoff_storagefixer::core::scanner::scan;
+use dustoff_storagefixer::core::system_caches::scan_system_caches_in;
 use dustoff_storagefixer::core::types::{DustoffError, Ecosystem, ScanOptions};
 
 fn write_file(path: &Path, content: &[u8]) {
@@ -188,7 +189,7 @@ fn filters_by_older_than_days() {
         tmp.path(),
         &ScanOptions {
             older_than_days: Some(5),
-            max_depth: None,
+            ..ScanOptions::default()
         },
     )
     .expect("scan succeeds");
@@ -294,4 +295,41 @@ fn does_not_follow_directory_symlinks() {
         report.items
     );
     assert_eq!(report.total_size_bytes, 0);
+}
+
+#[test]
+fn scans_fake_system_cache_directories_safely() {
+    let tmp = TempDir::new().expect("tempdir");
+
+    let valid_cache = tmp.path().join("cargo-cache");
+    write_file(&valid_cache.join("crate.tar.gz"), b"0123456789");
+
+    let empty_cache = tmp.path().join("empty-cache");
+    fs::create_dir_all(&empty_cache).expect("create empty cache");
+
+    let ignored_cache = tmp.path().join("ignored-cache");
+    write_file(&ignored_cache.join("blob.bin"), b"ignored-data");
+
+    let missing_cache = tmp.path().join("does-not-exist");
+
+    let linked_cache = tmp.path().join("linked-cache");
+    let has_link = try_link_dir(&valid_cache, &linked_cache);
+
+    let mut candidates = vec![
+        valid_cache.clone(),
+        empty_cache,
+        ignored_cache.clone(),
+        missing_cache,
+    ];
+    if has_link {
+        candidates.push(linked_cache);
+    }
+
+    let (items, errors) = scan_system_caches_in(&candidates, None, &[ignored_cache], |_| {});
+    assert!(errors.is_empty());
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].ecosystem, Ecosystem::SystemCache);
+    assert_eq!(items[0].path, valid_cache);
+    assert_eq!(items[0].size_bytes, 10);
+    assert_eq!(items[0].file_count, 1);
 }

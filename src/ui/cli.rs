@@ -11,9 +11,8 @@ use dustoff_storagefixer::core::types::DeleteMode;
     about = "Scan and safely clean reproducible developer build/cache artifacts"
 )]
 pub struct Cli {
-    /// Root directory to scan
-    #[arg(default_value = ".")]
-    pub path: PathBuf,
+    /// Root directory to scan (falls back to config default_path, then '.')
+    pub path: Option<PathBuf>,
 
     /// Only include artifacts untouched for at least N days
     #[arg(long, value_name = "DAYS")]
@@ -26,6 +25,14 @@ pub struct Cli {
     /// Bypass OS Trash and delete permanently
     #[arg(long)]
     pub permanent: bool,
+
+    /// Include known global developer caches (Cargo, NuGet, Gradle, pip, npm, Xcode)
+    #[arg(long)]
+    pub system: bool,
+
+    /// Path to a custom TOML config file
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
 }
 
 impl Cli {

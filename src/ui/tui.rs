@@ -22,7 +22,7 @@ use ratatui::{Frame, Terminal};
 use dustoff_storagefixer::core::cleaner;
 use dustoff_storagefixer::core::scanner;
 use dustoff_storagefixer::core::types::{
-    ArtifactItem, DeleteMode, DeleteReport, ScanErrorEntry, ScanOptions, ScanReport,
+    ArtifactItem, DeleteMode, DeleteReport, Ecosystem, ScanErrorEntry, ScanOptions, ScanReport,
 };
 
 const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -83,6 +83,7 @@ pub enum Action {
 pub struct App {
     pub root: PathBuf,
     pub delete_mode: DeleteMode,
+    pub include_system_caches: bool,
     pub scan_status: ScanStatus,
     pub items: Vec<ArtifactItem>,
     pub scan_errors: Vec<ScanErrorEntry>,
@@ -99,6 +100,7 @@ impl App {
         Self {
             root,
             delete_mode,
+            include_system_caches: false,
             scan_status: ScanStatus::Scanning,
             items: Vec::new(),
             scan_errors: Vec::new(),
@@ -418,6 +420,9 @@ pub fn run(root: PathBuf, options: ScanOptions, delete_mode: DeleteMode) -> io::
 
     let (tx, rx) = mpsc::channel::<WorkerMessage>();
 
+    let include_system_caches = options.include_system_caches;
+    let custom_rules = options.custom_rules.clone();
+
     let scan_root = root.clone();
     let scan_tx = tx.clone();
     thread::spawn(move || {
@@ -429,6 +434,7 @@ pub fn run(root: PathBuf, options: ScanOptions, delete_mode: DeleteMode) -> io::
     });
 
     let mut app = App::new(root, delete_mode);
+    app.include_system_caches = include_system_caches;
     let mut draw_result = Ok(());
 
     while !app.should_quit {
@@ -445,8 +451,13 @@ pub fn run(root: PathBuf, options: ScanOptions, delete_mode: DeleteMode) -> io::
             if let Event::Key(key) = event::read()? {
                 if let Action::StartDelete(items) = app.handle_key(key) {
                     let del_tx = tx.clone();
+                    let rules_for_delete = custom_rules.clone();
                     thread::spawn(move || {
-                        let report = cleaner::clean_artifacts(&items, delete_mode);
+                        let report = cleaner::clean_artifacts_with_rules(
+                            &items,
+                            delete_mode,
+                            &rules_for_delete,
+                        );
                         let _ = del_tx.send(WorkerMessage::DeleteFinished(report));
                     });
                 }
@@ -514,6 +525,11 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
     } else {
         format!("  |  {} skipped", app.scan_errors.len())
     };
+    let sys_part = if app.include_system_caches {
+        "  |  +SysCache"
+    } else {
+        ""
+    };
 
     let line = Line::from(vec![
         Span::styled(
@@ -525,12 +541,13 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
         Span::raw("│ "),
         status_span,
         Span::raw(format!(
-            "  |  {} item(s)  |  Total: {}  |  Selected: {} ({})  |  Sort: {}{}",
+            "  |  {} item(s)  |  Total: {}  |  Selected: {} ({})  |  Sort: {}{}{}",
             app.items.len(),
             total_size,
             app.selected_count(),
             sel_size,
             app.sort_order.label(),
+            sys_part,
             err_part,
         )),
     ]);
@@ -581,27 +598,37 @@ fn render_table(frame: &mut Frame, area: Rect, app: &mut App) {
     )
     .bottom_margin(0);
 
-    let rows: Vec<Row> = app
-        .items
-        .iter()
-        .map(|item| {
-            let is_selected = app.selected.contains(&item.path);
-            let marker = if is_selected { "[x]" } else { "[ ]" };
-            let row_style = if is_selected {
-                Style::default().fg(Color::Yellow)
-            } else {
-                Style::default()
-            };
-            Row::new(vec![
-                Cell::from(marker),
-                Cell::from(item.ecosystem.to_string()),
-                Cell::from(format_size(item.size_bytes, BINARY)),
-                Cell::from(format_age(item.last_modified, now)),
-                Cell::from(item.path.display().to_string()),
-            ])
-            .style(row_style)
-        })
-        .collect();
+    let rows: Vec<Row> =
+        app.items
+            .iter()
+            .map(|item| {
+                let is_selected = app.selected.contains(&item.path);
+                let marker = if is_selected { "[x]" } else { "[ ]" };
+                let row_style = if is_selected {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::default()
+                };
+                let ecosystem_cell = match item.ecosystem {
+                    Ecosystem::SystemCache => Cell::from("[SysCache]").style(
+                        Style::default()
+                            .fg(Color::Magenta)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Ecosystem::Custom => Cell::from(item.ecosystem.to_string())
+                        .style(Style::default().fg(Color::Cyan)),
+                    _ => Cell::from(item.ecosystem.to_string()),
+                };
+                Row::new(vec![
+                    Cell::from(marker),
+                    ecosystem_cell,
+                    Cell::from(format_size(item.size_bytes, BINARY)),
+                    Cell::from(format_age(item.last_modified, now)),
+                    Cell::from(item.path.display().to_string()),
+                ])
+                .style(row_style)
+            })
+            .collect();
 
     let table = Table::new(
         rows,

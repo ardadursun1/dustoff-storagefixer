@@ -4,6 +4,8 @@ use std::time::SystemTime;
 
 use thiserror::Error;
 
+use crate::core::config::CustomRule;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ecosystem {
     Node,
@@ -11,6 +13,8 @@ pub enum Ecosystem {
     Python,
     Unity,
     Java,
+    SystemCache,
+    Custom,
 }
 
 impl fmt::Display for Ecosystem {
@@ -21,6 +25,8 @@ impl fmt::Display for Ecosystem {
             Self::Python => "Python",
             Self::Unity => "Unity",
             Self::Java => "Java",
+            Self::SystemCache => "SysCache",
+            Self::Custom => "Custom",
         };
         f.pad(label)
     }
@@ -48,6 +54,9 @@ pub enum DeleteMode {
 pub struct ScanOptions {
     pub older_than_days: Option<u64>,
     pub max_depth: Option<usize>,
+    pub ignore_paths: Vec<PathBuf>,
+    pub custom_rules: Vec<CustomRule>,
+    pub include_system_caches: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +93,12 @@ pub enum DustoffError {
 
     #[error("Scan root is not a directory: {0}")]
     RootNotDirectory(PathBuf),
+
+    #[error("Config file not found: {0}")]
+    ConfigNotFound(PathBuf),
+
+    #[error("Failed to parse config file {path}: {message}")]
+    ConfigParse { path: PathBuf, message: String },
 
     #[error("I/O error at {path}: {source}")]
     Io {

@@ -1,9 +1,19 @@
 use std::fs;
 
+use crate::core::config::CustomRule;
 use crate::core::rules;
-use crate::core::types::{ArtifactItem, DeleteMode, DeleteReport, FailedItem};
+use crate::core::system_caches;
+use crate::core::types::{ArtifactItem, DeleteMode, DeleteReport, Ecosystem, FailedItem};
 
 pub fn clean_artifacts(items: &[ArtifactItem], mode: DeleteMode) -> DeleteReport {
+    clean_artifacts_with_rules(items, mode, &[])
+}
+
+pub fn clean_artifacts_with_rules(
+    items: &[ArtifactItem],
+    mode: DeleteMode,
+    custom_rules: &[CustomRule],
+) -> DeleteReport {
     let mut report = DeleteReport {
         mode,
         ..Default::default()
@@ -37,7 +47,15 @@ pub fn clean_artifacts(items: &[ArtifactItem], mode: DeleteMode) -> DeleteReport
             continue;
         }
 
-        if rules::match_artifact(&item.path).is_none() {
+        if item.ecosystem == Ecosystem::SystemCache {
+            if !system_caches::is_known_safe_cache_path(&item.path) {
+                report.failed_items.push(FailedItem {
+                    path: item.path.clone(),
+                    reason: "Path is not a recognized safe system cache".to_string(),
+                });
+                continue;
+            }
+        } else if rules::match_artifact_with_custom(&item.path, custom_rules).is_none() {
             report.failed_items.push(FailedItem {
                 path: item.path.clone(),
                 reason: "Parent marker validation failed".to_string(),

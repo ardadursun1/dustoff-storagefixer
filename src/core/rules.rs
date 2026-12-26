@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 
+use crate::core::config::CustomRule;
 use crate::core::types::Ecosystem;
 
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +56,13 @@ pub fn is_candidate_dir_name(name: &str) -> bool {
     RULES.iter().any(|rule| rule.target_dirs.contains(&name))
 }
 
+pub fn is_candidate_dir_name_with_custom(name: &str, custom_rules: &[CustomRule]) -> bool {
+    is_candidate_dir_name(name)
+        || custom_rules
+            .iter()
+            .any(|rule| rule.target_dirs.iter().any(|target| target == name))
+}
+
 pub fn validate_marker(parent: &Path, marker: MarkerRequirement) -> bool {
     match marker {
         MarkerRequirement::AnyFile(files) => files.iter().any(|file| parent.join(file).is_file()),
@@ -86,6 +94,34 @@ pub fn match_artifact(dir_path: &Path) -> Option<Ecosystem> {
     for rule in RULES {
         if rule.target_dirs.contains(&name) && validate_marker(parent, rule.marker) {
             return Some(rule.ecosystem);
+        }
+    }
+
+    None
+}
+
+pub fn match_artifact_with_custom(
+    dir_path: &Path,
+    custom_rules: &[CustomRule],
+) -> Option<Ecosystem> {
+    if let Some(ecosystem) = match_artifact(dir_path) {
+        return Some(ecosystem);
+    }
+
+    let name = dir_path.file_name()?.to_str()?;
+    let parent = dir_path.parent()?;
+
+    for rule in custom_rules {
+        if rule.project_markers.is_empty() {
+            continue;
+        }
+        let name_matches = rule.target_dirs.iter().any(|target| target == name);
+        let marker_matches = rule
+            .project_markers
+            .iter()
+            .any(|marker| parent.join(marker).exists());
+        if name_matches && marker_matches {
+            return Some(Ecosystem::Custom);
         }
     }
 
