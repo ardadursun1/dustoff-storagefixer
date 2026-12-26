@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { useI18n } from "../i18n";
@@ -8,7 +8,14 @@ import {
   type LargeFileItem,
 } from "../types";
 import { ActionFooter } from "./QuickCleanView";
+import {
+  SortableHeader,
+  toggleSortState,
+  type SortState,
+} from "./SortableHeader";
 import { TableFilterInput } from "./TableFilterInput";
+
+type LargeSortKey = "name" | "ext" | "size" | "date" | "path";
 
 const THRESHOLDS = [
   { label: "50 MB", value: 50 },
@@ -16,6 +23,11 @@ const THRESHOLDS = [
   { label: "500 MB", value: 500 },
   { label: "1 GB", value: 1024 },
 ];
+
+function extractFileName(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  return parts[parts.length - 1] || filePath;
+}
 
 interface LargeFilesViewProps {
   items: LargeFileItem[];
@@ -42,14 +54,70 @@ export function LargeFilesView({
 }: LargeFilesViewProps) {
   const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
-  const needle = filterQuery.trim().toLowerCase();
-  const visibleItems = needle
-    ? items.filter(
-        (item) =>
-          item.path.toLowerCase().includes(needle) ||
-          (item.extension ?? "").toLowerCase().includes(needle),
-      )
-    : items;
+  const [sort, setSort] = useState<SortState<LargeSortKey>>({
+    key: "size",
+    dir: "desc",
+  });
+
+  const handleSort = (clickedKey: LargeSortKey) => {
+    const defaultDir =
+      clickedKey === "name" || clickedKey === "ext" || clickedKey === "path"
+        ? "asc"
+        : "desc";
+    setSort((prev) => toggleSortState(prev, clickedKey, defaultDir));
+  };
+
+  const visibleItems = useMemo(() => {
+    const needle = filterQuery.trim().toLowerCase();
+    const filtered = needle
+      ? items.filter(
+          (item) =>
+            item.path.toLowerCase().includes(needle) ||
+            (item.extension ?? "").toLowerCase().includes(needle),
+        )
+      : [...items];
+
+    const factor = sort.dir === "asc" ? 1 : -1;
+    filtered.sort((a, b) => {
+      let cmp = 0;
+      switch (sort.key) {
+        case "name":
+          cmp = extractFileName(a.path).localeCompare(
+            extractFileName(b.path),
+            undefined,
+            { sensitivity: "base" },
+          );
+          break;
+        case "ext":
+          cmp = (a.extension ?? "").localeCompare(
+            b.extension ?? "",
+            undefined,
+            { sensitivity: "base" },
+          );
+          break;
+        case "size":
+          cmp = a.size_bytes - b.size_bytes;
+          break;
+        case "date":
+          cmp =
+            a.last_modified.secs_since_epoch -
+              b.last_modified.secs_since_epoch ||
+            a.last_modified.nanos_since_epoch -
+              b.last_modified.nanos_since_epoch;
+          break;
+        case "path":
+          cmp = a.path.localeCompare(b.path, undefined, {
+            sensitivity: "base",
+          });
+          break;
+      }
+      if (cmp !== 0) return cmp * factor;
+      return b.size_bytes - a.size_bytes;
+    });
+
+    return filtered;
+  }, [items, filterQuery, sort]);
+
   const visiblePaths = visibleItems.map((item) => item.path);
   const allSelected =
     visibleItems.length > 0 &&
@@ -69,21 +137,23 @@ export function LargeFilesView({
           <div className="flex items-center gap-2 text-xs">
             <span style={{ color: "var(--text-muted)" }}>{t("large.min")}</span>
             <div className="flex items-center gap-1">
-              {THRESHOLDS.map((t) => {
-                const active = minSizeMb === t.value;
+              {THRESHOLDS.map((th) => {
+                const active = minSizeMb === th.value;
                 return (
                   <button
-                    key={t.value}
+                    key={th.value}
                     type="button"
-                    onClick={() => onChangeThreshold(t.value)}
+                    onClick={() => onChangeThreshold(th.value)}
                     className="cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors"
                     style={{
-                      background: active ? "var(--surface-hover)" : "transparent",
+                      background: active
+                        ? "var(--surface-hover)"
+                        : "transparent",
                       borderColor: active ? "var(--accent)" : "var(--border)",
                       color: active ? "var(--text)" : "var(--text-muted)",
                     }}
                   >
-                    {t.label}
+                    {th.label}
                   </button>
                 );
               })}
@@ -172,15 +242,49 @@ export function LargeFilesView({
                     style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="w-20 px-2 py-2 font-medium">{t("large.colExt")}</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">{t("large.colSize")}</th>
-                <th className="w-28 px-2 py-2 text-right font-medium">{t("large.colDate")}</th>
-                <th className="px-4 py-2 font-medium">{t("large.colPath")}</th>
+                <SortableHeader
+                  label={t("large.colName")}
+                  sortKey="name"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  className="w-44 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("large.colExt")}
+                  sortKey="ext"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  className="w-20 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("large.colSize")}
+                  sortKey="size"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-24 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("large.colDate")}
+                  sortKey="date"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-28 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("large.colPath")}
+                  sortKey="path"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  className="px-4 py-2"
+                />
               </tr>
             </thead>
             <tbody>
               {visibleItems.map((item) => {
                 const isSelected = selected.has(item.path);
+                const fileName = extractFileName(item.path);
                 return (
                   <tr
                     key={item.path}
@@ -188,7 +292,9 @@ export function LargeFilesView({
                     className="cursor-pointer border-b transition-colors"
                     style={{
                       borderColor: "var(--border)",
-                      background: isSelected ? "var(--surface-hover)" : "transparent",
+                      background: isSelected
+                        ? "var(--surface-hover)"
+                        : "transparent",
                     }}
                   >
                     <td className="px-4 py-1.5">
@@ -200,6 +306,13 @@ export function LargeFilesView({
                         className="h-3.5 w-3.5 cursor-pointer"
                         style={{ accentColor: "var(--accent)" }}
                       />
+                    </td>
+                    <td
+                      className="truncate px-2 py-1.5 font-medium"
+                      style={{ color: "var(--text)" }}
+                      title={fileName}
+                    >
+                      {fileName}
                     </td>
                     <td className="px-2 py-1.5">
                       <span

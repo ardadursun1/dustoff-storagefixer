@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
   ChevronRight,
   File,
   Folder,
   FolderSearch,
   Loader2,
+  PieChart,
   Trash2,
 } from "lucide-react";
 
@@ -17,16 +19,38 @@ import {
   type DiskAnalysisReport,
 } from "../types";
 import { ActionFooter } from "./QuickCleanView";
+import {
+  SortableHeader,
+  toggleSortState,
+  type SortState,
+} from "./SortableHeader";
+import {
+  MATTE_SLICE_COLORS,
+  StorageDonutChart,
+} from "./StorageDonutChart";
 import { TableFilterInput } from "./TableFilterInput";
 
-const SEGMENT_COLORS = [
-  "#3b82f6",
-  "#64748b",
-  "#475569",
-  "#52525b",
-  "#3f3f46",
-  "#27272a",
-];
+type AnalyzerSortKey = "name" | "size" | "files" | "date";
+type ChartMode = "bar" | "donut";
+
+const CHART_MODE_STORAGE_KEY = "dustoff.analyzerChartMode";
+
+function getStoredChartMode(): ChartMode {
+  try {
+    const saved = window.localStorage.getItem(CHART_MODE_STORAGE_KEY);
+    return saved === "bar" ? "bar" : "donut";
+  } catch {
+    return "donut";
+  }
+}
+
+function setStoredChartMode(mode: ChartMode): void {
+  try {
+    window.localStorage.setItem(CHART_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface DiskAnalyzerViewProps {
   report: DiskAnalysisReport | null;
@@ -55,16 +79,73 @@ export function DiskAnalyzerView({
 }: DiskAnalyzerViewProps) {
   const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
+  const [sort, setSort] = useState<SortState<AnalyzerSortKey>>({
+    key: "size",
+    dir: "desc",
+  });
+  const [chartMode, setChartModeState] = useState<ChartMode>(() =>
+    getStoredChartMode(),
+  );
+
+  const setChartMode = (mode: ChartMode) => {
+    setChartModeState(mode);
+    setStoredChartMode(mode);
+  };
+
+  const handleSort = (clickedKey: AnalyzerSortKey) => {
+    const defaultDir = clickedKey === "name" ? "asc" : "desc";
+    setSort((prev) => toggleSortState(prev, clickedKey, defaultDir));
+  };
+
   const segments = report ? splitPathSegments(report.root) : [];
   const entries = report?.entries ?? [];
-  const needle = filterQuery.trim().toLowerCase();
-  const visibleEntries = needle
-    ? entries.filter(
-        (entry) =>
-          entry.name.toLowerCase().includes(needle) ||
-          entry.path.toLowerCase().includes(needle),
-      )
-    : entries;
+
+  // Keep summary distribution anchored to size-sorted entries regardless of table sort
+  const sizeSortedEntries = useMemo(
+    () => [...entries].sort((a, b) => b.size_bytes - a.size_bytes),
+    [entries],
+  );
+
+  const visibleEntries = useMemo(() => {
+    const needle = filterQuery.trim().toLowerCase();
+    const filtered = needle
+      ? entries.filter(
+          (entry) =>
+            entry.name.toLowerCase().includes(needle) ||
+            entry.path.toLowerCase().includes(needle),
+        )
+      : [...entries];
+
+    const factor = sort.dir === "asc" ? 1 : -1;
+    filtered.sort((a, b) => {
+      let cmp = 0;
+      switch (sort.key) {
+        case "name":
+          cmp = a.name.localeCompare(b.name, undefined, {
+            sensitivity: "base",
+          });
+          break;
+        case "size":
+          cmp = a.size_bytes - b.size_bytes;
+          break;
+        case "files":
+          cmp = a.file_count - b.file_count;
+          break;
+        case "date":
+          cmp =
+            a.last_modified.secs_since_epoch -
+              b.last_modified.secs_since_epoch ||
+            a.last_modified.nanos_since_epoch -
+              b.last_modified.nanos_since_epoch;
+          break;
+      }
+      if (cmp !== 0) return cmp * factor;
+      return b.size_bytes - a.size_bytes;
+    });
+
+    return filtered;
+  }, [entries, filterQuery, sort]);
+
   const visiblePaths = visibleEntries.map((entry) => entry.path);
   const allSelected =
     visibleEntries.length > 0 &&
@@ -73,7 +154,7 @@ export function DiskAnalyzerView({
     .filter((entry) => selected.has(entry.path))
     .reduce((acc, entry) => acc + entry.size_bytes, 0);
 
-  const topFive = entries.slice(0, 5);
+  const topFive = sizeSortedEntries.slice(0, 5);
   const topFiveSum = topFive.reduce((acc, entry) => acc + entry.size_bytes, 0);
   const otherBytes = report
     ? Math.max(0, report.total_size_bytes - topFiveSum)
@@ -142,7 +223,9 @@ export function DiskAnalyzerView({
               <span>
                 {t("analyzer.files")}{" "}
                 <strong style={{ color: "var(--text)" }}>
-                  {report.total_file_count.toLocaleString(locale === "en" ? "en-US" : "tr-TR")}
+                  {report.total_file_count.toLocaleString(
+                    locale === "en" ? "en-US" : "tr-TR",
+                  )}
                 </strong>
               </span>
               {report.error_count > 0 && (
@@ -157,83 +240,145 @@ export function DiskAnalyzerView({
               )}
             </div>
           )}
+
+          {report && report.total_size_bytes > 0 && entries.length > 0 && (
+            <div
+              className="flex items-center overflow-hidden rounded-md border"
+              style={{ borderColor: "var(--border)", background: "var(--bg)" }}
+            >
+              <button
+                type="button"
+                onClick={() => setChartMode("bar")}
+                className="flex h-6 cursor-pointer items-center gap-1 px-2 text-[11px] transition-colors"
+                style={{
+                  background:
+                    chartMode === "bar" ? "var(--surface-hover)" : "transparent",
+                  color:
+                    chartMode === "bar" ? "var(--text)" : "var(--text-muted)",
+                }}
+              >
+                <BarChart3 className="h-3 w-3" />
+                <span>{t("analyzer.viewBar")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode("donut")}
+                className="flex h-6 cursor-pointer items-center gap-1 border-l px-2 text-[11px] transition-colors"
+                style={{
+                  borderColor: "var(--border)",
+                  background:
+                    chartMode === "donut"
+                      ? "var(--surface-hover)"
+                      : "transparent",
+                  color:
+                    chartMode === "donut" ? "var(--text)" : "var(--text-muted)",
+                }}
+              >
+                <PieChart className="h-3 w-3" />
+                <span>{t("analyzer.viewChart")}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Segmented Storage Distribution Bar */}
+      {/* Storage Distribution Summary (Bar or Interactive SVG Donut) */}
       {report && report.total_size_bytes > 0 && entries.length > 0 && (
         <div
           className="border-b px-4 py-2.5"
           style={{ borderColor: "var(--border)", background: "var(--surface)" }}
         >
-          <div
-            className="flex h-2.5 w-full overflow-hidden rounded-sm"
-            style={{ background: "var(--bar-track)" }}
-          >
-            {topFive.map((entry, idx) => (
+          {chartMode === "donut" ? (
+            <StorageDonutChart
+              entries={sizeSortedEntries}
+              totalSizeBytes={report.total_size_bytes}
+              onNavigate={onNavigate}
+            />
+          ) : (
+            <>
               <div
-                key={entry.path}
-                title={`${entry.name} — ${formatBytes(entry.size_bytes)} (${entry.percentage.toFixed(1)}%)`}
-                className="h-full border-r last:border-r-0"
-                style={{
-                  width: `${Math.max(0.5, entry.percentage)}%`,
-                  background: SEGMENT_COLORS[idx % SEGMENT_COLORS.length],
-                  borderColor: "var(--bg)",
-                }}
-              />
-            ))}
-            {otherBytes > 0 && (
-              <div
-                title={`${t("common.other")} — ${formatBytes(otherBytes)}`}
-                className="h-full"
-                style={{
-                  width: `${(otherBytes / report.total_size_bytes) * 100}%`,
-                  background: SEGMENT_COLORS[5],
-                }}
-              />
-            )}
-          </div>
+                className="flex h-2.5 w-full overflow-hidden rounded-sm"
+                style={{ background: "var(--bar-track)" }}
+              >
+                {topFive.map((entry, idx) => (
+                  <div
+                    key={entry.path}
+                    onClick={() => {
+                      if (entry.is_dir) onNavigate(entry.path);
+                    }}
+                    title={`${entry.name} — ${formatBytes(entry.size_bytes)} (${entry.percentage.toFixed(1)}%)`}
+                    className={`h-full border-r last:border-r-0 ${entry.is_dir ? "cursor-pointer" : ""}`}
+                    style={{
+                      width: `${Math.max(0.5, entry.percentage)}%`,
+                      background:
+                        MATTE_SLICE_COLORS[idx % MATTE_SLICE_COLORS.length],
+                      borderColor: "var(--bg)",
+                    }}
+                  />
+                ))}
+                {otherBytes > 0 && (
+                  <div
+                    title={`${t("common.other")} — ${formatBytes(otherBytes)}`}
+                    className="h-full"
+                    style={{
+                      width: `${(otherBytes / report.total_size_bytes) * 100}%`,
+                      background: MATTE_SLICE_COLORS[5],
+                    }}
+                  />
+                )}
+              </div>
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-            {topFive.map((entry, idx) => (
-              <div key={entry.path} className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="h-2 w-2 shrink-0 rounded-[2px]"
-                  style={{
-                    background: SEGMENT_COLORS[idx % SEGMENT_COLORS.length],
-                  }}
-                />
-                <span
-                  className="max-w-[140px] truncate"
-                  style={{ color: "var(--text)" }}
-                  title={entry.name}
-                >
-                  {entry.name}
-                </span>
-                <span
-                  className="tabular font-mono text-[10px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {formatBytes(entry.size_bytes)}
-                </span>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                {topFive.map((entry, idx) => (
+                  <div
+                    key={entry.path}
+                    onClick={() => {
+                      if (entry.is_dir) onNavigate(entry.path);
+                    }}
+                    className={`flex min-w-0 items-center gap-1.5 ${entry.is_dir ? "cursor-pointer hover:underline" : ""}`}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-[2px]"
+                      style={{
+                        background:
+                          MATTE_SLICE_COLORS[idx % MATTE_SLICE_COLORS.length],
+                      }}
+                    />
+                    <span
+                      className="max-w-[140px] truncate"
+                      style={{ color: "var(--text)" }}
+                      title={entry.name}
+                    >
+                      {entry.name}
+                    </span>
+                    <span
+                      className="tabular font-mono text-[10px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {formatBytes(entry.size_bytes)}
+                    </span>
+                  </div>
+                ))}
+                {otherBytes > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-[2px]"
+                      style={{ background: MATTE_SLICE_COLORS[5] }}
+                    />
+                    <span style={{ color: "var(--text-muted)" }}>
+                      {t("common.other")}
+                    </span>
+                    <span
+                      className="tabular font-mono text-[10px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {formatBytes(otherBytes)}
+                    </span>
+                  </div>
+                )}
               </div>
-            ))}
-            {otherBytes > 0 && (
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 shrink-0 rounded-[2px]"
-                  style={{ background: SEGMENT_COLORS[5] }}
-                />
-                <span style={{ color: "var(--text-muted)" }}>{t("common.other")}</span>
-                <span
-                  className="tabular font-mono text-[10px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {formatBytes(otherBytes)}
-                </span>
-              </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
       )}
 
@@ -292,13 +437,45 @@ export function DiskAnalyzerView({
                     style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="px-2 py-2 font-medium">{t("analyzer.colName")}</th>
-                <th className="w-40 px-3 py-2 font-medium">{t("analyzer.colDistribution")}</th>
+                <SortableHeader
+                  label={t("analyzer.colName")}
+                  sortKey="name"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  className="px-2 py-2"
+                />
+                <th className="w-40 px-3 py-2 font-medium">
+                  {t("analyzer.colDistribution")}
+                </th>
                 <th className="w-16 px-2 py-2 text-right font-medium">%</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">{t("analyzer.colSize")}</th>
-                <th className="w-20 px-2 py-2 text-right font-medium">{t("analyzer.colFiles")}</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">{t("analyzer.colDate")}</th>
-                <th className="w-16 px-3 py-2 text-right font-medium" aria-label="İşlemler" />
+                <SortableHeader
+                  label={t("analyzer.colSize")}
+                  sortKey="size"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-24 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("analyzer.colFiles")}
+                  sortKey="files"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-20 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("analyzer.colDate")}
+                  sortKey="date"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-24 px-2 py-2"
+                />
+                <th
+                  className="w-16 px-3 py-2 text-right font-medium"
+                  aria-label="Actions"
+                />
               </tr>
             </thead>
             <tbody>
@@ -313,11 +490,14 @@ export function DiskAnalyzerView({
                     className={`group border-b transition-colors ${entry.is_dir ? "cursor-pointer" : ""}`}
                     style={{
                       borderColor: "var(--border)",
-                      background: isSelected ? "var(--surface-hover)" : "transparent",
+                      background: isSelected
+                        ? "var(--surface-hover)"
+                        : "transparent",
                     }}
                     onMouseEnter={(e) => {
                       if (!isSelected) {
-                        e.currentTarget.style.background = "var(--surface-hover)";
+                        e.currentTarget.style.background =
+                          "var(--surface-hover)";
                       }
                     }}
                     onMouseLeave={(e) => {
@@ -334,7 +514,7 @@ export function DiskAnalyzerView({
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => onToggleItem(entry.path)}
-                        aria-label={`${entry.name} seç`}
+                        aria-label={entry.name}
                         className="h-3.5 w-3.5 cursor-pointer"
                         style={{ accentColor: "var(--accent)" }}
                       />
@@ -393,7 +573,9 @@ export function DiskAnalyzerView({
                       className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      {entry.file_count.toLocaleString(locale === "en" ? "en-US" : "tr-TR")}
+                      {entry.file_count.toLocaleString(
+                        locale === "en" ? "en-US" : "tr-TR",
+                      )}
                     </td>
                     <td
                       className="tabular px-2 py-1.5 text-right font-mono text-[11px]"
@@ -418,7 +600,9 @@ export function DiskAnalyzerView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onQuickTrash(entry.path, entry.size_bytes)}
+                          onClick={() =>
+                            onQuickTrash(entry.path, entry.size_bytes)
+                          }
                           title={t("common.sendToTrash")}
                           aria-label={t("common.sendToTrash")}
                           className="cursor-pointer rounded p-1 transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger)]"

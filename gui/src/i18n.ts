@@ -38,6 +38,8 @@ export const translations = {
     "common.clear": "Temizle",
     "common.save": "Kaydet",
     "common.other": "Diğer",
+    "common.sortAsc": "Artan sıralama",
+    "common.sortDesc": "Azalan sıralama",
 
     // Action Footer
     "footer.selectPrompt": "Silmek için listeden öğe seçin",
@@ -57,6 +59,10 @@ export const translations = {
     "analyzer.colSize": "Boyut",
     "analyzer.colFiles": "Dosya",
     "analyzer.colDate": "Tarih",
+    "analyzer.viewBar": "Çubuk",
+    "analyzer.viewChart": "Grafik",
+    "analyzer.itemCount": "{count} öğe",
+    "analyzer.drillDownHint": "Klasörün içine girmek için tıklayın",
 
     // Quick Clean
     "clean.includeSystem": "Sistem Önbelleklerini Dahil Et",
@@ -75,6 +81,7 @@ export const translations = {
     "large.total": "Toplam:",
     "large.loading": "Büyük dosyalar aranıyor...",
     "large.empty": "Seçilen eşiğin üzerinde dosya bulunamadı.",
+    "large.colName": "Ad",
     "large.colExt": "Uzantı",
     "large.colSize": "Boyut",
     "large.colDate": "Tarih",
@@ -163,6 +170,8 @@ export const translations = {
     "common.clear": "Clear",
     "common.save": "Save",
     "common.other": "Other",
+    "common.sortAsc": "Sorted ascending",
+    "common.sortDesc": "Sorted descending",
 
     // Action Footer
     "footer.selectPrompt": "Select items from the list to delete",
@@ -182,6 +191,10 @@ export const translations = {
     "analyzer.colSize": "Size",
     "analyzer.colFiles": "Files",
     "analyzer.colDate": "Modified",
+    "analyzer.viewBar": "Bar",
+    "analyzer.viewChart": "Chart",
+    "analyzer.itemCount": "{count} items",
+    "analyzer.drillDownHint": "Click to open folder",
 
     // Quick Clean
     "clean.includeSystem": "Include System Caches",
@@ -200,6 +213,7 @@ export const translations = {
     "large.total": "Total:",
     "large.loading": "Searching for large files...",
     "large.empty": "No files found above the selected threshold.",
+    "large.colName": "Name",
     "large.colExt": "Ext",
     "large.colSize": "Size",
     "large.colDate": "Modified",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2, ShieldAlert, Trash2 } from "lucide-react";
 
 import { useI18n } from "../i18n";
@@ -8,7 +8,14 @@ import {
   formatRelativeTime,
   type ScanReport,
 } from "../types";
+import {
+  SortableHeader,
+  toggleSortState,
+  type SortState,
+} from "./SortableHeader";
 import { TableFilterInput } from "./TableFilterInput";
+
+type CleanSortKey = "ecosystem" | "size" | "date" | "path";
 
 interface QuickCleanViewProps {
   report: ScanReport | null;
@@ -35,16 +42,63 @@ export function QuickCleanView({
 }: QuickCleanViewProps) {
   const { locale, t } = useI18n();
   const [filterQuery, setFilterQuery] = useState("");
+  const [sort, setSort] = useState<SortState<CleanSortKey>>({
+    key: "size",
+    dir: "desc",
+  });
+
+  const handleSort = (clickedKey: CleanSortKey) => {
+    const defaultDir =
+      clickedKey === "ecosystem" || clickedKey === "path" ? "asc" : "desc";
+    setSort((prev) => toggleSortState(prev, clickedKey, defaultDir));
+  };
+
   const items = report?.items ?? [];
-  const needle = filterQuery.trim().toLowerCase();
-  const visibleItems = needle
-    ? items.filter(
-        (item) =>
-          item.path.toLowerCase().includes(needle) ||
-          item.ecosystem.toLowerCase().includes(needle) ||
-          ecosystemLabel(item.ecosystem).toLowerCase().includes(needle),
-      )
-    : items;
+  const visibleItems = useMemo(() => {
+    const needle = filterQuery.trim().toLowerCase();
+    const filtered = needle
+      ? items.filter(
+          (item) =>
+            item.path.toLowerCase().includes(needle) ||
+            item.ecosystem.toLowerCase().includes(needle) ||
+            ecosystemLabel(item.ecosystem).toLowerCase().includes(needle),
+        )
+      : [...items];
+
+    const factor = sort.dir === "asc" ? 1 : -1;
+    filtered.sort((a, b) => {
+      let cmp = 0;
+      switch (sort.key) {
+        case "ecosystem":
+          cmp = ecosystemLabel(a.ecosystem).localeCompare(
+            ecosystemLabel(b.ecosystem),
+            undefined,
+            { sensitivity: "base" },
+          );
+          break;
+        case "size":
+          cmp = a.size_bytes - b.size_bytes;
+          break;
+        case "date":
+          cmp =
+            a.last_modified.secs_since_epoch -
+              b.last_modified.secs_since_epoch ||
+            a.last_modified.nanos_since_epoch -
+              b.last_modified.nanos_since_epoch;
+          break;
+        case "path":
+          cmp = a.path.localeCompare(b.path, undefined, {
+            sensitivity: "base",
+          });
+          break;
+      }
+      if (cmp !== 0) return cmp * factor;
+      return b.size_bytes - a.size_bytes;
+    });
+
+    return filtered;
+  }, [items, filterQuery, sort]);
+
   const visiblePaths = visibleItems.map((item) => item.path);
   const allSelected =
     visibleItems.length > 0 &&
@@ -169,10 +223,36 @@ export function QuickCleanView({
                     style={{ accentColor: "var(--accent)" }}
                   />
                 </th>
-                <th className="w-24 px-2 py-2 font-medium">{t("clean.colEcosystem")}</th>
-                <th className="w-24 px-2 py-2 text-right font-medium">{t("clean.colSize")}</th>
-                <th className="w-28 px-2 py-2 text-right font-medium">{t("clean.colModified")}</th>
-                <th className="px-4 py-2 font-medium">{t("clean.colPath")}</th>
+                <SortableHeader
+                  label={t("clean.colEcosystem")}
+                  sortKey="ecosystem"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  className="w-28 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("clean.colSize")}
+                  sortKey="size"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-24 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("clean.colModified")}
+                  sortKey="date"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  align="right"
+                  className="w-28 px-2 py-2"
+                />
+                <SortableHeader
+                  label={t("clean.colPath")}
+                  sortKey="path"
+                  currentSort={sort}
+                  onSort={handleSort}
+                  className="px-4 py-2"
+                />
               </tr>
             </thead>
             <tbody>
@@ -185,7 +265,9 @@ export function QuickCleanView({
                     className="cursor-pointer border-b transition-colors"
                     style={{
                       borderColor: "var(--border)",
-                      background: isSelected ? "var(--surface-hover)" : "transparent",
+                      background: isSelected
+                        ? "var(--surface-hover)"
+                        : "transparent",
                     }}
                   >
                     <td className="px-4 py-1.5">
