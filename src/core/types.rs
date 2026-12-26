@@ -2,11 +2,12 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use serde::Serialize;
 use thiserror::Error;
 
 use crate::core::config::CustomRule;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum Ecosystem {
     Node,
     Rust,
@@ -32,7 +33,7 @@ impl fmt::Display for Ecosystem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ArtifactItem {
     pub path: PathBuf,
     pub project_root: PathBuf,
@@ -42,7 +43,7 @@ pub struct ArtifactItem {
     pub last_modified: SystemTime,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum DeleteMode {
     #[default]
     Trash,
@@ -59,29 +60,76 @@ pub struct ScanOptions {
     pub include_system_caches: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ScanErrorEntry {
     pub path: Option<PathBuf>,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ScanReport {
     pub items: Vec<ArtifactItem>,
     pub total_size_bytes: u64,
     pub errors: Vec<ScanErrorEntry>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct FailedItem {
     pub path: PathBuf,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct DeleteReport {
     pub mode: DeleteMode,
     pub deleted_items: Vec<ArtifactItem>,
+    pub failed_items: Vec<FailedItem>,
+    pub reclaimed_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DirEntrySummary {
+    pub path: PathBuf,
+    pub name: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub percentage: f64,
+    pub last_modified: SystemTime,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiskAnalysisReport {
+    pub root: PathBuf,
+    pub total_size_bytes: u64,
+    pub total_file_count: u64,
+    pub entries: Vec<DirEntrySummary>,
+    pub error_count: usize,
+    pub errors: Vec<ScanErrorEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LargeFileItem {
+    pub path: PathBuf,
+    pub size_bytes: u64,
+    pub extension: Option<String>,
+    pub last_modified: SystemTime,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LargeFilesReport {
+    pub root: PathBuf,
+    pub min_size_bytes: u64,
+    pub total_size_bytes: u64,
+    pub items: Vec<LargeFileItem>,
+    pub error_count: usize,
+    pub errors: Vec<ScanErrorEntry>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct LargeFileDeleteReport {
+    pub mode: DeleteMode,
+    pub deleted_items: Vec<LargeFileItem>,
     pub failed_items: Vec<FailedItem>,
     pub reclaimed_bytes: u64,
 }

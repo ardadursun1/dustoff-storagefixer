@@ -33,6 +33,14 @@ pub struct Cli {
     /// Path to a custom TOML config file
     #[arg(long, value_name = "PATH")]
     pub config: Option<PathBuf>,
+
+    /// Print directory/file size breakdown with percentage bars
+    #[arg(long)]
+    pub analyze: bool,
+
+    /// List largest files above threshold in MiB (default: 100)
+    #[arg(long, value_name = "MB", num_args = 0..=1, default_missing_value = "100")]
+    pub large_files: Option<u64>,
 }
 
 impl Cli {

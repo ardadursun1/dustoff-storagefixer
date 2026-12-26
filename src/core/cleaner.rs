@@ -3,7 +3,10 @@ use std::fs;
 use crate::core::config::CustomRule;
 use crate::core::rules;
 use crate::core::system_caches;
-use crate::core::types::{ArtifactItem, DeleteMode, DeleteReport, Ecosystem, FailedItem};
+use crate::core::types::{
+    ArtifactItem, DeleteMode, DeleteReport, Ecosystem, FailedItem, LargeFileDeleteReport,
+    LargeFileItem,
+};
 
 pub fn clean_artifacts(items: &[ArtifactItem], mode: DeleteMode) -> DeleteReport {
     clean_artifacts_with_rules(items, mode, &[])
@@ -81,6 +84,75 @@ pub fn clean_artifacts_with_rules(
                 }
             },
             DeleteMode::Permanent => match fs::remove_dir_all(&item.path) {
+                Ok(()) => {
+                    report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(item.size_bytes);
+                    report.deleted_items.push(item.clone());
+                }
+                Err(err) => {
+                    report.failed_items.push(FailedItem {
+                        path: item.path.clone(),
+                        reason: err.to_string(),
+                    });
+                }
+            },
+        }
+    }
+
+    report
+}
+
+pub fn clean_large_files(items: &[LargeFileItem], mode: DeleteMode) -> LargeFileDeleteReport {
+    let mut report = LargeFileDeleteReport {
+        mode,
+        ..Default::default()
+    };
+
+    for item in items {
+        let metadata = match fs::symlink_metadata(&item.path) {
+            Ok(meta) => meta,
+            Err(err) => {
+                report.failed_items.push(FailedItem {
+                    path: item.path.clone(),
+                    reason: err.to_string(),
+                });
+                continue;
+            }
+        };
+
+        if metadata.file_type().is_symlink() {
+            report.failed_items.push(FailedItem {
+                path: item.path.clone(),
+                reason: "Refusing to delete symlink".to_string(),
+            });
+            continue;
+        }
+
+        if !metadata.file_type().is_file() {
+            report.failed_items.push(FailedItem {
+                path: item.path.clone(),
+                reason: "Target is not a regular file".to_string(),
+            });
+            continue;
+        }
+
+        match mode {
+            DeleteMode::DryRun => {
+                report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(item.size_bytes);
+                report.deleted_items.push(item.clone());
+            }
+            DeleteMode::Trash => match trash::delete(&item.path) {
+                Ok(()) => {
+                    report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(item.size_bytes);
+                    report.deleted_items.push(item.clone());
+                }
+                Err(err) => {
+                    report.failed_items.push(FailedItem {
+                        path: item.path.clone(),
+                        reason: err.to_string(),
+                    });
+                }
+            },
+            DeleteMode::Permanent => match fs::remove_file(&item.path) {
                 Ok(()) => {
                     report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(item.size_bytes);
                     report.deleted_items.push(item.clone());
